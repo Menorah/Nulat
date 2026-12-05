@@ -79,3 +79,15 @@ test('usa el resolvedor SaveFiles de Gnula con el token de la ficha', async () =
   };
   assert.equal((await getStreams('42','movie'))[0].url,'https://cdn.example/test.m3u8');
 });
+test('usa el reproductor Vidara de Gnula y devuelve solo playlists válidas', async () => {
+  global.fetch=async url => {
+    if (url.includes('api.themoviedb.org')) return response(JSON.stringify({id:42,name:'Tulsa King',first_air_date:'2022-01-01'}));
+    if (url.includes('/?s=')) return response('<a class="gnrd-card" href="/ver/tulsa-king/"><span class="gnrd-card-title">Tulsa King</span></a>');
+    if (url.endsWith('/ver/tulsa-king/')) return response('<a class="gnrd-epc" href="/tulsa-king-1x09/" data-id="1" data-t="abcdef" data-s="1" data-e="9">1x09</a><script>var VD_RESOLVE=\'/panel/vidara-resolve.php\', VD_AUTH=\'&t=abcdef\';</script>');
+    if (url.includes('/wp-json/')) return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://vidara.to/e/abc'}]}]})}));
+    if (url.includes('/panel/vidara-resolve.php?pl=1&code=abc&host=vidara.to&t=abcdef')) return response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nvideo.m3u8');
+    return response('',false);
+  };
+  const streams = await getStreams('42','tv',1,9);
+  assert.equal(streams.length,1); assert.match(streams[0].url,/vidara-resolve/);
+});

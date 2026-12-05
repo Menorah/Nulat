@@ -143,6 +143,16 @@ async function siteResolver(source, page) {
   if (!result || !/^https?:\/\//i.test(result.master || '')) return null;
   return { url: result.master, headers: { Referer: BASE + '/', 'User-Agent': UA } };
 }
+async function vidara(source, page) {
+  const settings = page.html.match(/\bVD_RESOLVE\s*=\s*['"](\/panel\/vidara-resolve\.php)['"]\s*,\s*VD_AUTH\s*=\s*['"]&t=([a-f0-9]+)['"]/i);
+  const match = source.match(/^https?:\/\/(vidara\.to|vidaraa\.cc)\/(?:e\/)?([a-z0-9_-]+)(?:[/?#]|$)/i);
+  if (!settings || !match) return null;
+  const playlist = BASE + settings[1] + '?pl=1&code=' + encodeURIComponent(match[2]) + '&host=' + encodeURIComponent(match[1].toLowerCase()) + '&t=' + encodeURIComponent(settings[2]);
+  const headers = { Referer: BASE + '/', 'User-Agent': UA };
+  const body = await request(playlist, { headers });
+  if (!/^\s*#EXTM3U/m.test(body)) return null;
+  return { url: playlist, headers };
+}
 async function resolve(server, page) {
   const referer = page.link;
   const source = server && server.src || '';
@@ -151,7 +161,8 @@ async function resolve(server, page) {
     try { const stream = await siteResolver(source, page); if (stream) return stream; } catch (_) { /* direct host fallback */ }
     return savefiles(source, referer);
   }
-  if (/^https?:\/\/(?:[^/]+\.)?voe\.(?:sx|[a-z]{2,})(?::\d+)?\//i.test(source)) return voe(source);
+  if (/^https?:\/\/(?:vidara\.to|vidaraa\.cc)\//i.test(source)) return vidara(source, page);
+  if (/^https?:\/\/(?:voe\.sx|byse\.sx|bysevepoin\.com)\//i.test(source)) return voe(source);
   return null;
 }
 async function getStreams(tmdbId, mediaType, season, episode) {

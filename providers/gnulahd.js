@@ -226,6 +226,18 @@ function siteResolver(source, page) {
     return { url: result.master, headers: { Referer: BASE + "/", "User-Agent": UA } };
   });
 }
+function vidara(source, page) {
+  return __async(this, null, function* () {
+    const settings = page.html.match(/\bVD_RESOLVE\s*=\s*['"](\/panel\/vidara-resolve\.php)['"]\s*,\s*VD_AUTH\s*=\s*['"]&t=([a-f0-9]+)['"]/i);
+    const match = source.match(/^https?:\/\/(vidara\.to|vidaraa\.cc)\/(?:e\/)?([a-z0-9_-]+)(?:[/?#]|$)/i);
+    if (!settings || !match) return null;
+    const playlist = BASE + settings[1] + "?pl=1&code=" + encodeURIComponent(match[2]) + "&host=" + encodeURIComponent(match[1].toLowerCase()) + "&t=" + encodeURIComponent(settings[2]);
+    const headers = { Referer: BASE + "/", "User-Agent": UA };
+    const body = yield request(playlist, { headers });
+    if (!/^\s*#EXTM3U/m.test(body)) return null;
+    return { url: playlist, headers };
+  });
+}
 function resolve(server, page) {
   return __async(this, null, function* () {
     const referer = page.link;
@@ -239,7 +251,8 @@ function resolve(server, page) {
       }
       return savefiles(source, referer);
     }
-    if (/^https?:\/\/(?:[^/]+\.)?voe\.(?:sx|[a-z]{2,})(?::\d+)?\//i.test(source)) return voe(source);
+    if (/^https?:\/\/(?:vidara\.to|vidaraa\.cc)\//i.test(source)) return vidara(source, page);
+    if (/^https?:\/\/(?:voe\.sx|byse\.sx|bysevepoin\.com)\//i.test(source)) return voe(source);
     return null;
   });
 }
