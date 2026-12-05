@@ -1,0 +1,29 @@
+name: Diagnóstico temporal episodio
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Diagnóstico 4x07
+        run: |
+          node <<'JS'
+          const provider = require('./providers/gnulahd.js');
+          const raw = global.fetch; let hosts = [], statuses=[];
+          global.fetch = async (u,o) => {
+            const response = await raw(u,{...o,signal:AbortSignal.timeout(12000)});
+            const x = new URL(u);
+            if (x.pathname.includes('/wp-json/gnrd/v1/player') && response.ok) {
+              try { const data=await response.clone().json(); const b=Buffer.from(data.p,'base64');const k=[103,78,55,100];const p=JSON.parse(Buffer.from(b.map((v,i)=>v^k[i%4])).toString());
+                hosts=p.langs.map(l => l.label+':'+l.servers.map(s=>{try {return new URL(s.src).hostname}catch{return 'desconocido'}}).join(',')); } catch (_) {}
+            }
+            if (/byse|voe|savefiles|vidara/.test(x.hostname)) statuses.push(x.hostname + ':' + response.status);
+            return response;
+          };
+          (async()=>{const streams=await provider.getStreams('153312','tv',4,7);console.log('::notice title=Episodio::Anunciados '+hosts.join(' | ')+'; obtenidos '+streams.map(s=>s.language+':'+(s.name.match(/SaveFiles|Vidara|Voe|Byse/)||['otro'])[0]).join(',')+'; HTTP '+statuses.join(','));})().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
