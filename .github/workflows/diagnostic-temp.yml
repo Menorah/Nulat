@@ -25,7 +25,7 @@ jobs:
             } catch(e) { console.log('::notice title=Red::' + e.message); throw e; }
           };
           (async () => {
-            for (const [id,season,episode] of [['1399',1,1], ['157239',1,9]]) {
+            for (const [id,season,episode] of [['65494',1,1], ['157239',1,9]]) {
               const streams = await provider.getStreams(id,'tv',season,episode);
               console.log('::notice title=Resultado::TMDB ' + id + ' streams=' + streams.length);
             }
