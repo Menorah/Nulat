@@ -1491,7 +1491,17 @@ function vidara(source, page) {
     const headers = { "Content-Type": "application/json", Accept: "application/json, */*", Origin: base, Referer: base + "/" };
     try {
       const data = JSON.parse(yield request(base + "/api/stream", { method: "POST", headers, body: JSON.stringify({ filecode: match[2], device: "web" }) }));
-      if (data && /^https?:\/\//i.test(data.streaming_url || "")) return { url: data.streaming_url, headers: { Referer: base + "/", Origin: base, "User-Agent": UA } };
+      if (data && /^https?:\/\//i.test(data.streaming_url || "")) {
+        const streamHeaders = { Referer: base + "/", Origin: base, "User-Agent": UA };
+        if (/\.m3u8(?:[?#]|$)/i.test(data.streaming_url)) {
+          try {
+            const check = yield fetch(data.streaming_url, { headers: streamHeaders });
+            if (check.status === 404 || check.status === 410) return null;
+          } catch (_) {
+          }
+        }
+        return { url: data.streaming_url, headers: streamHeaders };
+      }
     } catch (_) {
     }
     const settings = page.html.match(/\bVD_RESOLVE\s*=\s*['"](\/panel\/vidara-resolve\.php)['"]\s*,\s*VD_AUTH\s*=\s*['"]&t=([a-f0-9]+)['"]/i);

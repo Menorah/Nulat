@@ -116,6 +116,7 @@ test('Vidara directo usa api/stream y elimina #gnraw y parámetros', async () =>
     if (url.endsWith('/ver/tulsa/')) return response('<a class="gnrd-epc" href="/tulsa-1x09/" data-id="1" data-t="abcdef" data-s="1" data-e="9">1x09</a>');
     if (url.includes('/wp-json/')) return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://vidara.to/e/abc?foo=1#gnraw'}]}]})}));
     if (url === 'https://vidara.to/api/stream') return response(JSON.stringify({streaming_url:'https://cdn.example/master.m3u8'}));
+    if (url === 'https://cdn.example/master.m3u8') return response('#EXTM3U');
     return response('',false);
   };
   const streams = await getStreams('42','tv',1,9);

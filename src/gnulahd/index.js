@@ -174,7 +174,15 @@ async function vidara(source, page) {
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json, */*', Origin: base, Referer: base + '/' };
   try {
     const data = JSON.parse(await request(base + '/api/stream', { method: 'POST', headers, body: JSON.stringify({ filecode: match[2], device: 'web' }) }));
-    if (data && /^https?:\/\//i.test(data.streaming_url || '')) return { url: data.streaming_url, headers: { Referer: base + '/', Origin: base, 'User-Agent': UA } };
+    if (data && /^https?:\/\//i.test(data.streaming_url || '')) {
+      const streamHeaders = { Referer: base + '/', Origin: base, 'User-Agent': UA };
+      // Some hosts return a URL even when the underlying playlist has been removed.
+      // Network errors are inconclusive; only discard definitive missing responses.
+      if (/\.m3u8(?:[?#]|$)/i.test(data.streaming_url)) {
+        try { const check = await fetch(data.streaming_url, { headers: streamHeaders }); if (check.status === 404 || check.status === 410) return null; } catch (_) { /* device may still play it */ }
+      }
+      return { url: data.streaming_url, headers: streamHeaders };
+    }
   } catch (_) { /* Try Gnula's player endpoint below. */ }
   const settings = page.html.match(/\bVD_RESOLVE\s*=\s*['"](\/panel\/vidara-resolve\.php)['"]\s*,\s*VD_AUTH\s*=\s*['"]&t=([a-f0-9]+)['"]/i);
   if (!settings || !/^(?:vidara\.to|vidaraa\.cc)$/i.test(match[1])) return null;
