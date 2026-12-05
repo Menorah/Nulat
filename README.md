@@ -1,1 +1,22 @@
-# Nulat
+# Nulat — GnulaHD para Nuvio
+
+Proveedor para películas y series de `https://ww3.gnulahd.nu/`. Recibe un ID de TMDB, busca el título en GnulaHD, identifica el episodio cuando corresponde y trata de obtener enlaces HLS del reproductor. Solo devuelve URLs reproducibles, no páginas de inserción. Actualmente reconoce HLS directo y el host SaveFiles; los demás servidores se omiten. La calidad se indica como desconocida si no puede determinarse.
+
+**Estado:** implementación preliminar basada en la estructura disponible y referencias públicas. Las pruebas incluidas usan respuestas simuladas; no se ha verificado contra el sitio real ni dentro de Nuvio. El sitio, sus servidores y la API de TMDB pueden cambiar o dejar de estar disponibles. El acceso a TMDB utiliza la clave pública empleada por proveedores de la plantilla de Nuvio.
+
+## Instalar y publicar
+
+Nuvio necesita una URL pública HTTPS del archivo `manifest.json`; no basta con descargar el repositorio. Publica el repositorio en un servidor estático o en una rama pública de GitHub y agrega la URL HTTPS directa al manifiesto en Nuvio. Conserva `providers/gnulahd.js` en la ruta relativa indicada por el manifiesto. El repositorio no se ha publicado automáticamente.
+
+## Desarrollo y pruebas
+
+```sh
+npm ci
+npm run build
+npm test
+npm start
+```
+
+La fuente está en `src/gnulahd/` y `npm run build` genera `providers/gnulahd.js`, con el formato CommonJS y el destino ES2016 recomendados en la documentación para Hermes. No modifiques el archivo generado directamente. `npm start` expone el manifiesto y el proveedor en el puerto 3000 para el Plugin Tester; desde otro dispositivo usa la dirección accesible del equipo que ejecuta el servidor, no `localhost` del dispositivo. Prueba también en el Plugin Tester de Nuvio: los tests de Node no garantizan compatibilidad con Hermes ni reproducción real.
+
+Para depurar cambios del sitio, son útiles los HTML originales de una búsqueda, una ficha de película, una ficha de serie y uno de sus episodios (incluidos sus scripts). No incluyas cookies, credenciales ni datos personales.
