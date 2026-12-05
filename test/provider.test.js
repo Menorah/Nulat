@@ -1,6 +1,6 @@
 const { test, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { getStreams } = require('../providers/gnulahd.js');
+const { getStreams } = require('../src/gnulahd/index.js');
 const originalFetch = global.fetch;
 afterEach(() => { global.fetch = originalFetch; });
 function response(text, ok = true) { return { ok, status: ok ? 200 : 404, text: async () => text }; }
@@ -247,4 +247,27 @@ test('un servidor que no responde no impide devolver otras fuentes', async () =>
     assert.equal(streams.length,1);
     assert.equal(streams[0].url,'https://cdn.example/movie.m3u8');
   } finally { global.setTimeout = realTimer; }
+});
+test('los scrapers publicados separan Byse y entregan las demás fuentes sin esperarlo', async () => {
+  const fast = require('../providers/gnulahd.js').getStreams;
+  const byse = require('../providers/gnulahd-byse.js').getStreams;
+  const crypto=require('node:crypto'),key=Buffer.alloc(32,5),iv=Buffer.alloc(12,9),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
+  const payload=Buffer.concat([cipher.update(JSON.stringify({sources:[{url:'https://cdn.example/byse.m3u8'}]})),cipher.final(),cipher.getAuthTag()]).toString('base64url');
+  let release; const gate = new Promise(resolve => { release = resolve; }); let dlCalls=0;
+  global.fetch=async (url)=>{
+    if(url.includes('api.themoviedb.org'))return response(JSON.stringify({id:42,title:'Movie',release_date:'2020-01-01'}));
+    if(url.includes('/?s='))return response('<a class="gnrd-card" href="/ver/movie/"><span class="gnrd-card-title">Movie</span></a>');
+    if(url.endsWith('/ver/movie/'))return response('var _gnrdPid=1; var _gnrdTok="abcdef";');
+    if(url.includes('/wp-json/'))return response(JSON.stringify({p:encoded({langs:['Latino','Subtitulado'].map(label=>({label,servers:[{src:'https://savefiles.com/e/abc'},{src:'https://byse.sx/e/abc'}]}))})}));
+    if(url==='https://savefiles.com/dl'){dlCalls++;return response('sources: [{file:"https://cdn.example/fast.m3u8"}]');}
+    if(url.endsWith('/embed/details')){await gate;return response(JSON.stringify({embed_frame_url:'https://embed.example/2cm/abc'}));}
+    if(url.endsWith('/embed/playback'))return response(JSON.stringify({playback:{iv:iv.toString('base64url'),payload,key_parts:[key.subarray(0,16).toString('base64url'),key.subarray(16).toString('base64url')]}}));
+    if(url==='https://cdn.example/byse.m3u8')return response('#EXTM3U');
+    return response('',false);
+  };
+  try {
+    const late=byse('42','movie'); const early=await fast('42','movie');
+    assert.equal(early.length,2);assert.ok(early.every(s=>s.name.includes('SaveFiles')));assert.equal(dlCalls,1);
+    release(); const later=await late;assert.equal(later.length,2);assert.ok(later.every(s=>s.name.includes('Byse')));
+  } finally { release(); }
 });

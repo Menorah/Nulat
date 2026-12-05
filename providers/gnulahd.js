@@ -5059,6 +5059,7 @@ var { gcm } = require_aes();
 var BASE = "https://ww3.gnulahd.nu";
 var TMDB_KEY = "439c478a771f35c05022f9feabcca01c";
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+var HOST_GROUP = false ? "all" : "fast";
 var BYSE_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
 function bounded(promise, ms) {
   return __async(this, null, function* () {
@@ -5393,6 +5394,9 @@ function byse(source, page) {
     return null;
   });
 }
+function isByseSource(source) {
+  return /^https?:\/\/(?:byse\.sx|bysevepoin\.com|bysebuho\.com|bysezejataos\.com|byseqekaho\.com|bysekoze\.com|n1mwq\.org)\//i.test(source);
+}
 function resolve(server, page) {
   return __async(this, null, function* () {
     const referer = page.link;
@@ -5407,7 +5411,7 @@ function resolve(server, page) {
       return siteResolver(source, page);
     }
     if (/^https?:\/\/(?:vidara\.to|vidaraa\.cc|vidara\.so|vidarax\.cc|vidaraw\.com|vidaratem\.com|vidaarax\.com|vidaarax\.net|vidavaca\.net|odysseusa\.cc|handfacesnap\.cc|namefacesnap\.cc|thebesthosterv\.com|vidmatrixa\.com|vidchampions\.com|antarcticadocs\.com|nameitweb\.com)\//i.test(source)) return vidara(source, page);
-    if (/^https?:\/\/(?:byse\.sx|bysevepoin\.com|bysebuho\.com|bysezejataos\.com|byseqekaho\.com|bysekoze\.com|n1mwq\.org)\//i.test(source)) return byse(source, page);
+    if (isByseSource(source)) return byse(source, page);
     if (/^https?:\/\/(?:[^/]+\.)?voe\.sx\//i.test(source)) return voe(source);
     return null;
   });
@@ -5416,7 +5420,7 @@ function serverLabel(server, index) {
   const host = origin(String(server && server.src || "")).toLowerCase();
   if (/savefiles\./.test(host)) return "SaveFiles";
   if (/vidara|vidavaca|odysseusa|handfacesnap|namefacesnap|thebesthosterv|vidmatrixa|vidchampions|antarcticadocs|nameitweb/.test(host)) return "Vidara";
-  if (/byse/.test(host)) return "Byse";
+  if (isByseSource(String(server && server.src || ""))) return "Byse";
   if (/voe\./.test(host)) return "Voe";
   const label = String(server && (server.title || server.name) || "").trim();
   return label || "Servidor " + (index + 1);
@@ -5455,19 +5459,25 @@ function getStreams(tmdbId, mediaType, season, episode) {
         console.log("[GnulaHD] No se pudo leer el reproductor");
         return [];
       }
-      const jobs = [];
-      data.langs.forEach((language) => (Array.isArray(language.servers) ? language.servers : []).forEach((server, index) => jobs.push((() => __async(null, null, function* () {
-        try {
-          const stream = yield bounded(resolve(server, page), 18e3);
-          if (!stream || !/^https?:\/\//i.test(stream.url)) return null;
-          const lang = language.label || language.name || "Idioma desconocido";
-          const display = streamName(info, page, mediaType, season, episode, server, lang, index);
-          return { name: display, title: display, language: lang, quality: stream.quality, subtitles: stream.subtitles, url: stream.url, headers: stream.headers, type: /\.mp4(?:[?#]|$)/i.test(stream.url) ? "mp4" : "hls" };
-        } catch (error) {
-          console.log("[GnulaHD] " + (language.label || "Idioma") + " servidor " + (index + 1) + ": " + (error.message || "error"));
-          return null;
-        }
-      }))())));
+      const jobs = [], shared = /* @__PURE__ */ Object.create(null);
+      data.langs.forEach((language) => (Array.isArray(language.servers) ? language.servers : []).forEach((server, index) => {
+        const source = String(server && server.src || "").split("#")[0];
+        const byseHost = isByseSource(source);
+        if (HOST_GROUP === "byse" && !byseHost || HOST_GROUP === "fast" && byseHost) return;
+        if (!shared[source]) shared[source] = bounded(resolve(server, page), 18e3);
+        jobs.push((() => __async(null, null, function* () {
+          try {
+            const stream = yield shared[source];
+            if (!stream || !/^https?:\/\//i.test(stream.url)) return null;
+            const lang = language.label || language.name || "Idioma desconocido";
+            const display = streamName(info, page, mediaType, season, episode, server, lang, index);
+            return { name: display, title: display, language: lang, quality: stream.quality, subtitles: stream.subtitles, url: stream.url, headers: stream.headers, type: /\.mp4(?:[?#]|$)/i.test(stream.url) ? "mp4" : "hls" };
+          } catch (error) {
+            console.log("[GnulaHD] " + (language.label || "Idioma") + " servidor " + (index + 1) + ": " + (error.message || "error"));
+            return null;
+          }
+        }))());
+      }));
       const seen = /* @__PURE__ */ new Set();
       const streams = (yield Promise.all(jobs)).filter((x) => {
         if (!x) return false;
