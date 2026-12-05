@@ -21,12 +21,13 @@ jobs:
               const r = await raw(url, opts); const u = new URL(url);
               let kind = u.hostname === 'api.themoviedb.org' ? 'TMDB' : u.hostname === 'ww3.gnulahd.nu' ? (u.pathname.includes('wp-json') ? 'player' : u.pathname.includes('/panel/') ? 'panel' : u.searchParams.has('s') ? 'busqueda' : 'ficha') : 'host:' + u.hostname;
               let suffix = '';
+              if (kind === 'ficha' && r.ok) { let h=await r.clone().text(); let anchors=[...h.matchAll(/<a\b[^>]*>/gi)].map(m=>m[0]); let eps=anchors.filter(a=>/gnrd-epc|data-s=|1x09/i.test(a)); suffix=' episodios='+eps.length+' target='+eps.filter(a=>/1x09|data-s=[\"\']1[\"\'].*data-e=[\"\']9[\"\']/i.test(a)).length+' sample='+eps.slice(0,2).map(a=>a.replace(/data-t=[\"\'][^\"\']*[\"\']/gi,'data-t=TOKEN').slice(0,250)).join(' / '); }
               if (kind === 'player' && r.ok) { try { let x = await r.clone().json(); let b = Buffer.from(x.p,'base64'); let k=[103,78,55,100]; let d=JSON.parse(Buffer.from(b.map((v,i)=>v^k[i%4])).toString()); suffix=' langs=' + d.langs.map(l => l.label+':'+l.servers.map(s=>{try{return new URL(s.src).hostname}catch(e){return 'bad'}}).join(',')).join(';'); } catch(e) { suffix=' decode_error'; } }
               stats.push(kind + '=' + r.status + suffix); return r;
             } catch(e) { stats.push('error=' + e.message); throw e; }
           };
           (async () => {
-            for (const [id,season,episode] of [['65494',1,1], ['157239',1,9]]) {
+            for (const [id,season,episode] of [['157239',1,9]]) {
               stats=[]; const streams = await provider.getStreams(id,'tv',season,episode);
               console.log('::notice title=Resultado::TMDB ' + id + ' streams=' + streams.length + ' ' + stats.join(' | ').slice(0,2000));
             }
