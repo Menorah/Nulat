@@ -1,3 +1,4 @@
+const { gcm } = require('@noble/ciphers/aes');
 const BASE = 'https://ww3.gnulahd.nu';
 const TMDB_KEY = '439c478a771f35c05022f9feabcca01c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -153,6 +154,33 @@ async function vidara(source, page) {
   if (!/^\s*#EXTM3U/m.test(body)) return null;
   return { url: playlist, headers };
 }
+function decodeBase64Url(value) {
+  const text = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+  const binary = atob(text + '='.repeat((4 - text.length % 4) % 4));
+  return Uint8Array.from(binary, c => c.charCodeAt(0));
+}
+function decodeBytes(bytes) {
+  let escaped = '';
+  for (const b of bytes) escaped += '%' + b.toString(16).padStart(2, '0');
+  return decodeURIComponent(escaped).replace(/^\uFEFF/, '');
+}
+async function byse(source, page) {
+  const host = origin(source);
+  const match = source.match(/\/(?:e|embed)\/([a-z0-9_-]+)(?:[/?#]|$)/i);
+  if (!host || !match) return null;
+  const data = JSON.parse(await request(host + '/api/videos/' + encodeURIComponent(match[1]) + '/embed/details', { headers: { Referer: source, 'X-Embed-Parent': page.link } }));
+  const frame = data.embed_frame_url || '';
+  const frameHost = origin(frame);
+  const frameMatch = frame.match(/\/([a-z0-9_-]+)\/?(?:[?#].*)?$/i);
+  if (!/^https:\/\//i.test(frameHost) || /^(?:https:\/\/)(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)/i.test(frameHost) || !frameMatch) return null;
+  const playback = JSON.parse(await request(frameHost + '/api/videos/' + encodeURIComponent(frameMatch[1]) + '/embed/playback', { headers: { Referer: frame, 'X-Embed-Parent': source } })).playback;
+  if (!playback || !Array.isArray(playback.key_parts) || playback.key_parts.length !== 2) return null;
+  const first = decodeBase64Url(playback.key_parts[0]), second = decodeBase64Url(playback.key_parts[1]);
+  const key = new Uint8Array(first.length + second.length); key.set(first); key.set(second, first.length);
+  const decoded = JSON.parse(decodeBytes(gcm(key, decodeBase64Url(playback.iv)).decrypt(decodeBase64Url(playback.payload))));
+  const item = Array.isArray(decoded.sources) && decoded.sources.find(x => /^https?:\/\//i.test(x.url || ''));
+  return item ? { url: item.url, headers: { Referer: host + '/', 'User-Agent': UA } } : null;
+}
 async function resolve(server, page) {
   const referer = page.link;
   const source = server && server.src || '';
@@ -162,7 +190,8 @@ async function resolve(server, page) {
     return savefiles(source, referer);
   }
   if (/^https?:\/\/(?:vidara\.to|vidaraa\.cc)\//i.test(source)) return vidara(source, page);
-  if (/^https?:\/\/(?:voe\.sx|byse\.sx|bysevepoin\.com)\//i.test(source)) return voe(source);
+  if (/^https?:\/\/(?:byse\.sx|bysevepoin\.com)\//i.test(source)) return byse(source, page);
+  if (/^https?:\/\/(?:[^/]+\.)?voe\.sx\//i.test(source)) return voe(source);
   return null;
 }
 async function getStreams(tmdbId, mediaType, season, episode) {

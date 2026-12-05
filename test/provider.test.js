@@ -91,3 +91,19 @@ test('usa el reproductor Vidara de Gnula y devuelve solo playlists válidas', as
   const streams = await getStreams('42','tv',1,9);
   assert.equal(streams.length,1); assert.match(streams[0].url,/vidara-resolve/);
 });
+test('resuelve Byse con API de reproducción AES-GCM', async () => {
+  const crypto = require('node:crypto'); const key=Buffer.alloc(32,7), iv=Buffer.alloc(12,3);
+  const cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
+  const encrypted=Buffer.concat([cipher.update(JSON.stringify({sources:[{url:'https://cdn.example/master.m3u8'}]})),cipher.final(),cipher.getAuthTag()]);
+  global.fetch=async url=>{
+    if(url.includes('api.themoviedb.org'))return response(JSON.stringify({id:42,name:'Tulsa King',first_air_date:'2022-01-01'}));
+    if(url.includes('/?s='))return response('<a class="gnrd-card" href="/ver/tulsa/"><span class="gnrd-card-title">Tulsa King</span></a>');
+    if(url.endsWith('/ver/tulsa/'))return response('<a class="gnrd-epc" href="/tulsa-1x09/" data-id="1" data-t="abcdef" data-s="1" data-e="9">1x09</a>');
+    if(url.includes('/wp-json/'))return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://byse.sx/e/abc'}]}]})}));
+    if(url==='https://byse.sx/api/videos/abc/embed/details')return response(JSON.stringify({embed_frame_url:'https://embed.example/2cm/abc'}));
+    if(url==='https://embed.example/api/videos/abc/embed/playback')return response(JSON.stringify({playback:{key_parts:[key.subarray(0,16).toString('base64url'),key.subarray(16).toString('base64url')],iv:iv.toString('base64url'),payload:encrypted.toString('base64url')}}));
+    return response('',false);
+  };
+  const streams=await getStreams('42','tv',1,9);
+  assert.equal(streams.length,1); assert.equal(streams[0].url,'https://cdn.example/master.m3u8');
+});
