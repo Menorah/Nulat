@@ -174,3 +174,26 @@ test('Byse usa las claves indicadas por la versión y alterna ruta de detalles',
   };
   const streams=await getStreams('42','movie');assert.equal(streams.length,1);assert.equal(streams[0].url,'https://cdn.example/stream.m3u8');
 });
+test('Byse autenticado integrado devuelve vídeo, calidad y subtítulos', async () => {
+  const crypto=require('node:crypto'); const descriptor=Object.getOwnPropertyDescriptor(global,'crypto');
+  Object.defineProperty(global,'crypto',{value:crypto.webcrypto,configurable:true});
+  const key=Buffer.alloc(32,31),iv=Buffer.alloc(12,21),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
+  const plain=JSON.stringify({sources:[{url:'https://cdn.example/s.m3u8',height:720}],tracks:[{url:'https://cdn.example/es.vtt',label:'Español'}]});
+  const payload=Buffer.concat([cipher.update(plain),cipher.final(),cipher.getAuthTag()]).toString('base64url');
+  const ok=data=>({ok:true,status:200,text:async()=>JSON.stringify(data),headers:{get:()=>null}});
+  const fail={ok:false,status:403,text:async()=>'{}',headers:{get:()=>null}};
+  global.fetch=async (url,opts={})=>{
+    if(url.includes('api.themoviedb.org')) return ok({id:42,title:'Movie',release_date:'2020-01-01'});
+    if(url.includes('/?s='))return response('<a class="gnrd-card" href="/ver/movie/"><span class="gnrd-card-title">Movie</span></a>');
+    if(url.endsWith('/ver/movie/'))return response('var _gnrdPid=1; var _gnrdTok="abcdef";');
+    if(url.includes('/wp-json/'))return ok({p:encoded({langs:[{label:'Latino',servers:[{src:'https://byse.sx/e/xyz'}]}]})});
+    if(url.endsWith('/embed/details'))return ok({embed_frame_url:'https://byse-auth-fixture.example/2cm/xyz'});
+    if(url.endsWith('/embed/playback'))return fail;
+    if(url.endsWith('/access/challenge'))return ok({challenge_id:'abc',nonce:'challenge'});
+    if(url.endsWith('/access/attest'))return ok({viewer_id:'viewer',token:'token'});
+    if(url.endsWith('/xyz/playback'))return ok({playback:{iv:iv.toString('base64url'),payload,key_parts:[key.subarray(0,16).toString('base64url'),key.subarray(16).toString('base64url')]}});
+    return fail;
+  };
+  try { const result=await getStreams('42','movie'); assert.equal(result.length,1);assert.equal(result[0].quality,'720p');assert.equal(result[0].subtitles[0].url,'https://cdn.example/es.vtt'); }
+  finally { if(descriptor) Object.defineProperty(global,'crypto',descriptor); else delete global.crypto; }
+});

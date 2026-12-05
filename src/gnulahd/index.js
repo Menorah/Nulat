@@ -202,28 +202,48 @@ function decodeBytes(bytes) {
   for (const b of bytes) escaped += '%' + b.toString(16).padStart(2, '0');
   return decodeURIComponent(escaped).replace(/^\uFEFF/, '');
 }
-async function byse(source, page) {
-  const host = origin(source);
-  const match = source.match(/\/(?:e|embed)\/([a-z0-9_-]+)(?:[/?#]|$)/i);
-  if (!host || !match) return null;
-  let data = null;
-  for (const path of ['/embed/details', '/details']) {
-    try { data = JSON.parse(await request(host + '/api/videos/' + encodeURIComponent(match[1]) + path, { headers: { Referer: source, 'X-Embed-Parent': page.link } })); if (data) break; } catch (_) { /* try alternate endpoint */ }
-  }
-  const frame = data && data.embed_frame_url || '';
-  const frameHost = origin(frame);
-  const frameMatch = frame.match(/\/([a-z0-9_-]+)\/?(?:[?#].*)?$/i);
-  if (!/^https:\/\//i.test(frameHost) || /^(?:https:\/\/)(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)/i.test(frameHost) || !frameMatch) return null;
-  const playback = JSON.parse(await request(frameHost + '/api/videos/' + encodeURIComponent(frameMatch[1]) + '/embed/playback', { headers: { Referer: frame, 'X-Embed-Parent': source } })).playback;
+function decodeBysePlayback(playback) {
   if (!playback || !Array.isArray(playback.key_parts) || playback.key_parts.length < 2) return null;
   const version = Number(playback.version);
   const versioned = Number.isInteger(version) && version >= 1 && version <= 20 && playback.key_parts[version - 1] && playback.key_parts[30 - version];
   const i = versioned ? version - 1 : 0, j = versioned ? 30 - version : 1;
   const first = decodeBase64Url(playback.key_parts[i]), second = decodeBase64Url(playback.key_parts[j]);
   const key = new Uint8Array(first.length + second.length); key.set(first); key.set(second, first.length);
-  const decoded = JSON.parse(decodeBytes(gcm(key, decodeBase64Url(playback.iv)).decrypt(decodeBase64Url(playback.payload))));
-  const item = Array.isArray(decoded.sources) && decoded.sources.find(x => /^https?:\/\//i.test(x.url || ''));
-  return item ? { url: item.url, headers: { Referer: host + '/', 'User-Agent': UA } } : null;
+  return JSON.parse(decodeBytes(gcm(key, decodeBase64Url(playback.iv)).decrypt(decodeBase64Url(playback.payload))));
+}
+async function byse(source, page) {
+  const host = origin(source);
+  const match = source.match(/\/(?:e|embed)\/([a-z0-9_-]+)(?:[/?#]|$)/i);
+  if (!host || !match) return null;
+  let data = null;
+  for (const path of ['/embed/details', '/details']) {
+    try { data = JSON.parse(await request(host + '/api/videos/' + encodeURIComponent(match[1]) + path, { headers: { Referer: source, 'X-Embed-Parent': page.link } })); if (data && data.embed_frame_url) break; } catch (_) { /* try alternate endpoint */ }
+  }
+  const frame = data && data.embed_frame_url || '';
+  const frameHost = origin(frame);
+  const frameMatch = frame.match(/\/([a-z0-9_-]+)\/?(?:[?#].*)?$/i);
+  const targets = [];
+  if (/^https:\/\/(?!localhost(?:\.|$))(?!\d+\.\d+\.\d+\.\d+(?:$|:))[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(frameHost) && frameMatch) targets.push({ base: frameHost, code: frameMatch[1], ref: frame });
+  if (!targets.length || frameHost !== host) targets.push({ base: host, code: match[1], ref: source });
+  for (const target of targets) {
+    let decoded = null;
+    try {
+      const raw = JSON.parse(await request(target.base + '/api/videos/' + encodeURIComponent(target.code) + '/embed/playback', { headers: { Referer: target.ref, 'X-Embed-Parent': source } }));
+      decoded = decodeBysePlayback(raw && raw.playback);
+    } catch (_) { /* Try the attested path. */ }
+    if (!decoded || !Array.isArray(decoded.sources) || !decoded.sources.length) {
+      try { const { authorizedPlayback } = require('./byse-auth'); decoded = decodeBysePlayback(await authorizedPlayback(target.base, target.code, target.ref, page.link)); }
+      catch (error) { console.log('[GnulaHD] ' + (error.message || 'Byse no disponible')); }
+    }
+    if (!decoded || !Array.isArray(decoded.sources)) continue;
+    const candidates = decoded.sources.filter(x => /^https?:\/\//i.test(x.url || ''));
+    candidates.sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0) || (Number(b.bitrate_kbps) || 0) - (Number(a.bitrate_kbps) || 0));
+    if (!candidates.length) continue;
+    const headers = { Referer: target.base + '/', Origin: target.base, 'User-Agent': UA };
+    const subs = (Array.isArray(decoded.tracks) ? decoded.tracks : Array.isArray(decoded.subtitles) ? decoded.subtitles : []).filter(x => /^https?:\/\//i.test(x.url || x.file || '')).map(x => ({ url: x.url || x.file, language: x.label || x.language || x.title || 'Subtítulos', headers }));
+    return { url: candidates[0].url, headers, subtitles: subs, quality: candidates[0].height ? String(candidates[0].height) + 'p' : undefined };
+  }
+  return null;
 }
 async function resolve(server, page) {
   const referer = page.link;
@@ -234,7 +254,7 @@ async function resolve(server, page) {
     return siteResolver(source, page);
   }
   if (/^https?:\/\/(?:vidara\.to|vidaraa\.cc|vidara\.so|vidarax\.cc|vidaraw\.com|vidaratem\.com|vidaarax\.com|vidaarax\.net|vidavaca\.net|odysseusa\.cc|handfacesnap\.cc|namefacesnap\.cc|thebesthosterv\.com|vidmatrixa\.com|vidchampions\.com|antarcticadocs\.com|nameitweb\.com)\//i.test(source)) return vidara(source, page);
-  if (/^https?:\/\/(?:byse\.sx|bysevepoin\.com)\//i.test(source)) return byse(source, page);
+  if (/^https?:\/\/(?:byse\.sx|bysevepoin\.com|bysebuho\.com|bysezejataos\.com|byseqekaho\.com|bysekoze\.com|n1mwq\.org)\//i.test(source)) return byse(source, page);
   if (/^https?:\/\/(?:[^/]+\.)?voe\.sx\//i.test(source)) return voe(source);
   return null;
 }
@@ -263,7 +283,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     const data = await player(page); if (!data || !Array.isArray(data.langs)) { console.log('[GnulaHD] No se pudo leer el reproductor'); return []; }
     const jobs = [];
     data.langs.forEach(language => (Array.isArray(language.servers) ? language.servers : []).forEach((server, index) => jobs.push((async () => {
-      try { const stream = await resolve(server, page); if (!stream || !/^https?:\/\//i.test(stream.url)) return null; const lang = language.label || language.name || 'Idioma desconocido'; const display = streamName(info, page, mediaType, season, episode, server, lang, index); return { name: display, title: display, language: lang, url: stream.url, headers: stream.headers, type: /\.mp4(?:[?#]|$)/i.test(stream.url) ? 'mp4' : 'hls' }; } catch (error) { console.log('[GnulaHD] ' + (language.label || 'Idioma') + ' servidor ' + (index + 1) + ': ' + (error.message || 'error')); return null; }
+      try { const stream = await resolve(server, page); if (!stream || !/^https?:\/\//i.test(stream.url)) return null; const lang = language.label || language.name || 'Idioma desconocido'; const display = streamName(info, page, mediaType, season, episode, server, lang, index); return { name: display, title: display, language: lang, quality: stream.quality, subtitles: stream.subtitles, url: stream.url, headers: stream.headers, type: /\.mp4(?:[?#]|$)/i.test(stream.url) ? 'mp4' : 'hls' }; } catch (error) { console.log('[GnulaHD] ' + (language.label || 'Idioma') + ' servidor ' + (index + 1) + ': ' + (error.message || 'error')); return null; }
     })())));
     const seen = new Set(); const streams = (await Promise.all(jobs)).filter(x => { if (!x) return false; const key = x.url + '|' + x.title; if (seen.has(key)) return false; seen.add(key); return true; });
     console.log('[GnulaHD] Servidores: ' + jobs.length + '; enlaces obtenidos: ' + streams.length); return streams;

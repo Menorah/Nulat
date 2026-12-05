@@ -23,6 +23,6 @@ Para depurar cambios del sitio, son útiles los HTML originales de una búsqueda
 
 ## Port de CloudStream
 
-El extractor Vidara directo y la lógica de extracción de SaveFiles se han adaptado de [Cloudy-Latino](https://github.com/Menorah/Cloudy-Latino/tree/main/GnulaHD), de Menorah. Byse y Voe aún no incluyen todos los mecanismos de la extensión original. La versión de Vidara probada puede depender de que el servidor acepte solicitudes desde la red del usuario.
+El extractor Vidara directo y la lógica de extracción de SaveFiles se han adaptado de [Cloudy-Latino](https://github.com/Menorah/Cloudy-Latino/tree/main/GnulaHD), de Menorah. Byse y Voe aún pueden diferir de la extensión original. La versión de Vidara probada puede depender de que el servidor acepte solicitudes desde la red del usuario.
 
-La compatibilidad con Byse aún es parcial: se implementan la ruta rápida y las claves versionadas, pero no la autenticación avanzada ni los desafíos presentes en CloudStream.
+Byse incluye una ruta experimental de autenticación con P-256, sesión y desafíos de cómputo, además de la ruta rápida. La autenticación requiere `crypto.getRandomValues` y soporte de BigInt en el entorno del complemento: si no hay aleatoriedad criptográfica disponible, se omite esa ruta y se conserva el resto de servidores. Los desafíos tienen límites de tiempo y trabajo. Es necesario comprobar la compatibilidad real en Nuvio; las pruebas simuladas no garantizan que el servidor acepte la sesión o que el dispositivo pueda reproducir el enlace.
