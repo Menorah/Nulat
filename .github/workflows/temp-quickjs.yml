@@ -1,0 +1,15 @@
+name: Diagnóstico temporal QuickJS
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: npm ci --no-audit --no-fund && npm install --no-save --no-audit --no-fund quickjs-emscripten@0.32.0
+      - name: Ejecutar película en QuickJS
+        run: node test/temporary-qjs-diagnostic.cjs
