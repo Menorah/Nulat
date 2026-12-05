@@ -1,0 +1,33 @@
+name: Diagnóstico temporal Gnula
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Probar solicitudes y proveedor
+        run: |
+          node <<'JS'
+          const provider = require('./providers/gnulahd.js');
+          const raw = global.fetch;
+          global.fetch = async (url, opts) => {
+            try {
+              const r = await raw(url, opts);
+              const u = new URL(url);
+              let kind = u.hostname === 'api.themoviedb.org' ? 'TMDB' : u.hostname === 'ww3.gnulahd.nu' ? (u.pathname.includes('wp-json') ? 'player' : u.searchParams.has('s') ? 'busqueda' : 'ficha') : 'host';
+              console.log('::notice title=Solicitud::' + kind + ' HTTP ' + r.status);
+              return r;
+            } catch(e) { console.log('::notice title=Red::' + e.message); throw e; }
+          };
+          (async () => {
+            for (const [id,season,episode] of [['1399',1,1], ['157239',1,9]]) {
+              const streams = await provider.getStreams(id,'tv',season,episode);
+              console.log('::notice title=Resultado::TMDB ' + id + ' streams=' + streams.length);
+            }
+          })().catch(e => { console.error(e); process.exitCode = 1; });
+          JS
