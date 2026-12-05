@@ -1,0 +1,30 @@
+name: Comprobación temporal del port
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Ejecutar prueba con Gnula
+        run: |
+          node <<'JS'
+          const provider = require('./providers/gnulahd.js');
+          const request = global.fetch; const statuses = [];
+          global.fetch = async (u, o) => {
+            try { const r = await request(u, {...o, signal: AbortSignal.timeout(12000)}); const host = new URL(u).hostname;
+              if (/vidara|savefiles|byse|voe/.test(host)) statuses.push(host + ':' + r.status);
+              return r;
+            } catch(e) { statuses.push('red:' + e.name); throw e; }
+          };
+          (async () => {
+            const streams = await provider.getStreams('153312', 'tv', 1, 9);
+            let checks = [];
+            for (const s of streams) { try { const r = await request(s.url, {headers:s.headers,signal:AbortSignal.timeout(10000)}); const t = await r.text(); checks.push(r.status + ':' + (t.includes('#EXTM3U') ? 'HLS' : 'no-HLS')); } catch (_) { checks.push('red'); } }
+            console.log('::notice title=Prueba real::Tulsa King 1x09: ' + streams.length + ' enlaces; ' + statuses.join(',') + '; comprobación=' + checks.join(','));
+          })().catch(e => { console.error(e); process.exitCode = 1; });
+          JS

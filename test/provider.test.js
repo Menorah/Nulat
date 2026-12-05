@@ -107,3 +107,34 @@ test('resuelve Byse con API de reproducción AES-GCM', async () => {
   const streams=await getStreams('42','tv',1,9);
   assert.equal(streams.length,1); assert.equal(streams[0].url,'https://cdn.example/master.m3u8');
 });
+test('Vidara directo usa api/stream y elimina #gnraw y parámetros', async () => {
+  const calls = [];
+  global.fetch = async (url, options = {}) => {
+    calls.push([url, options]);
+    if (url.includes('api.themoviedb.org')) return response(JSON.stringify({id:42,name:'Tulsa King',first_air_date:'2022-01-01'}));
+    if (url.includes('/?s=')) return response('<a class="gnrd-card" href="/ver/tulsa/"><span class="gnrd-card-title">Tulsa King</span></a>');
+    if (url.endsWith('/ver/tulsa/')) return response('<a class="gnrd-epc" href="/tulsa-1x09/" data-id="1" data-t="abcdef" data-s="1" data-e="9">1x09</a>');
+    if (url.includes('/wp-json/')) return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://vidara.to/e/abc?foo=1#gnraw'}]}]})}));
+    if (url === 'https://vidara.to/api/stream') return response(JSON.stringify({streaming_url:'https://cdn.example/master.m3u8'}));
+    return response('',false);
+  };
+  const streams = await getStreams('42','tv',1,9);
+  assert.equal(streams[0].url,'https://cdn.example/master.m3u8');
+  const request = calls.find(([url]) => url === 'https://vidara.to/api/stream');
+  assert.deepEqual(JSON.parse(request[1].body), {filecode:'abc',device:'web'}); assert.equal(request[1].headers.Origin,'https://vidara.to');
+});
+test('SaveFiles acepta fuentes empaquetadas y archivos mp4 sin carga previa del embed', async () => {
+  const calls=[];
+  global.fetch=async (url, options={})=>{
+    calls.push(url);
+    if(url.includes('api.themoviedb.org'))return response(JSON.stringify({id:42,title:'Movie',release_date:'2020-01-01'}));
+    if(url.includes('/?s='))return response('<a class="gnrd-card" href="/ver/movie/"><span class="gnrd-card-title">Movie</span>2020</a>');
+    if(url.endsWith('/ver/movie/'))return response('var _gnrdPid=1; var _gnrdTok="abcdef";');
+    if(url.includes('/wp-json/'))return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://savefiles.top/e/abc#gnraw'}]}]})}));
+    if(url==='https://savefiles.top/dl')return response("eval(function(p,a,c,k,e,d){return p}('0:[{1:\"2://3.4/5.6\"}]',7,7,'sources|file|https|cdn|example|movie|mp4'.split('|'),0,{}))");
+    return response('',false);
+  };
+  const streams=await getStreams('42','movie');
+  assert.equal(streams.length,1); assert.equal(streams[0].url,'https://cdn.example/movie.mp4'); assert.equal(streams[0].type,'mp4');
+  assert.equal(calls.some(u=>u.includes('/e/abc')),false);
+});

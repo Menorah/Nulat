@@ -20,3 +20,7 @@ npm start
 La fuente está en `src/gnulahd/` y `npm run build` genera `providers/gnulahd.js`, con el formato CommonJS y el destino ES2016 recomendados en la documentación para Hermes. No modifiques el archivo generado directamente. `npm start` expone el manifiesto y el proveedor en el puerto 3000 para el Plugin Tester; desde otro dispositivo usa la dirección accesible del equipo que ejecuta el servidor, no `localhost` del dispositivo. Prueba también en el Plugin Tester de Nuvio: los tests de Node no garantizan compatibilidad con Hermes ni reproducción real.
 
 Para depurar cambios del sitio, son útiles los HTML originales de una búsqueda, una ficha de película, una ficha de serie y uno de sus episodios (incluidos sus scripts). No incluyas cookies, credenciales ni datos personales.
+
+## Port de CloudStream
+
+El extractor Vidara directo y la lógica de extracción de SaveFiles se han adaptado de [Cloudy-Latino](https://github.com/Menorah/Cloudy-Latino/tree/main/GnulaHD), de Menorah. Byse y Voe aún no incluyen todos los mecanismos de la extensión original. La versión de Vidara probada puede depender de que el servidor acepte solicitudes desde la red del usuario.

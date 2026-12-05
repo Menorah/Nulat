@@ -1404,17 +1404,42 @@ function origin(urlText) {
   const m = urlText.match(/^https?:\/\/[^/]+/i);
   return m ? m[0] : "";
 }
+function unpackScripts(html) {
+  const pattern = /}\s*\(\s*(['"])((?:\\.|(?!\1)[\s\S])*?)\1\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['"])((?:\\.|(?!\5)[\s\S])*?)\5\s*\.\s*split\s*\(\s*['"]\|['"]\s*\)/g;
+  let m, out = "";
+  while (m = pattern.exec(html)) {
+    const radix = Number(m[3]), count = Number(m[4]);
+    if (radix < 2 || radix > 62 || count > 1e4) continue;
+    const words = m[6].split("|"), digits = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const encode = (n) => {
+      let result = "";
+      do {
+        result = digits[n % radix] + result;
+        n = Math.floor(n / radix);
+      } while (n);
+      return result;
+    };
+    const lookup = /* @__PURE__ */ Object.create(null);
+    for (let i = 0; i < Math.min(count, words.length); i++) if (words[i]) lookup[encode(i)] = words[i];
+    out += "\n" + m[2].replace(/\\(['"\\])/g, "$1").replace(/\b\w+\b/g, (word) => lookup[word] || word);
+  }
+  return out;
+}
+function extractSavefilesSource(html) {
+  const text = html + "\n" + unpackScripts(html);
+  const match = text.match(/\bsources\s*:\s*\[\s*\{[^}]*?["']?file["']?\s*:\s*["']([^"']+)["']/i) || text.match(/\bsources\s*:\s*\[\s*["']([^"']+)["']/i) || text.match(/\bfile["']?\s*:\s*["'](https?:[^"']+\.(?:m3u8|mp4)[^"']*)["']/i);
+  const found = match ? match[1].replace(/\\\//g, "/").replace(/&amp;/g, "&") : "";
+  return /^https?:\/\//i.test(found) ? found : "";
+}
 function savefiles(embed, referer) {
   return __async(this, null, function* () {
-    const host = origin(embed);
-    const code = embed.match(/\/e\/([^/?#]+)/i);
-    if (!code) return null;
-    yield request(embed, { headers: { Referer: referer } });
-    const body = "op=embed&file_code=" + encodeURIComponent(code[1]) + "&auto=1&referer=" + encodeURIComponent(referer);
-    const html = yield request(host + "/dl", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", Origin: host, Referer: referer }, body });
-    const m = html.match(/(?:["']?file["']?)\s*:\s*["']([^"']+\.m3u8[^"']*)["']/i);
-    if (!m) return null;
-    return { url: m[1].replace(/\\\//g, "/").replace(/&amp;/g, "&"), headers: { Referer: host + "/", "User-Agent": UA } };
+    const host = origin(embed), match = embed.match(/^https?:\/\/(?:www\.)?savefiles\.(?:com|top)\/(?:e\/)?([a-z0-9]+)(?:[/?#]|$)/i);
+    if (!host || !match) return null;
+    const code = match[1];
+    const body = "op=embed&file_code=" + encodeURIComponent(code) + "&auto=1&referer=" + encodeURIComponent(referer);
+    const html = yield request(host + "/dl", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", Origin: host, Referer: host + "/e/" + code }, body });
+    const source = extractSavefilesSource(html);
+    return source ? { url: source, headers: { Referer: host + "/", Origin: host, "User-Agent": UA } } : null;
   });
 }
 function decodeVoe(value) {
@@ -1460,14 +1485,22 @@ function siteResolver(source, page) {
 }
 function vidara(source, page) {
   return __async(this, null, function* () {
+    const match = source.match(/^https?:\/\/(vidara\.to|vidaraa\.cc|vidara\.so|vidarax\.cc|vidaraw\.com|vidaratem\.com|vidaarax\.com|vidaarax\.net|vidavaca\.net|odysseusa\.cc|handfacesnap\.cc|namefacesnap\.cc|thebesthosterv\.com|vidmatrixa\.com|vidchampions\.com|antarcticadocs\.com|nameitweb\.com)\/(?:e\/)?([a-z0-9_-]+)(?:[/?#]|$)/i);
+    if (!match) return null;
+    const base = origin(source);
+    const headers = { "Content-Type": "application/json", Accept: "application/json, */*", Origin: base, Referer: base + "/" };
+    try {
+      const data = JSON.parse(yield request(base + "/api/stream", { method: "POST", headers, body: JSON.stringify({ filecode: match[2], device: "web" }) }));
+      if (data && /^https?:\/\//i.test(data.streaming_url || "")) return { url: data.streaming_url, headers: { Referer: base + "/", Origin: base, "User-Agent": UA } };
+    } catch (_) {
+    }
     const settings = page.html.match(/\bVD_RESOLVE\s*=\s*['"](\/panel\/vidara-resolve\.php)['"]\s*,\s*VD_AUTH\s*=\s*['"]&t=([a-f0-9]+)['"]/i);
-    const match = source.match(/^https?:\/\/(vidara\.to|vidaraa\.cc)\/(?:e\/)?([a-z0-9_-]+)(?:[/?#]|$)/i);
-    if (!settings || !match) return null;
+    if (!settings || !/^(?:vidara\.to|vidaraa\.cc)$/i.test(match[1])) return null;
     const playlist = BASE + settings[1] + "?pl=1&code=" + encodeURIComponent(match[2]) + "&host=" + encodeURIComponent(match[1].toLowerCase()) + "&t=" + encodeURIComponent(settings[2]);
-    const headers = { Referer: BASE + "/", "User-Agent": UA };
-    const body = yield request(playlist, { headers });
+    const fallbackHeaders = { Referer: BASE + "/", "User-Agent": UA };
+    const body = yield request(playlist, { headers: fallbackHeaders });
     if (!/^\s*#EXTM3U/m.test(body)) return null;
-    return { url: playlist, headers };
+    return { url: playlist, headers: fallbackHeaders };
   });
 }
 function decodeBase64Url(value) {
@@ -1504,17 +1537,17 @@ function byse(source, page) {
 function resolve(server, page) {
   return __async(this, null, function* () {
     const referer = page.link;
-    const source = server && server.src || "";
+    const source = String(server && server.src || "").split("#")[0];
     if (/^https?:\/\/[^/]+\.m3u8(?:[?#]|$)/i.test(source) || /^https?:\/\/[^\s]+\.m3u8(?:[?#][^\s]*)?$/i.test(source)) return { url: source, headers: { Referer: referer, "User-Agent": UA } };
-    if (/^https?:\/\/(?:[^/]+\.)?savefiles\.com\//i.test(source)) {
+    if (/^https?:\/\/(?:www\.)?savefiles\.(?:com|top)\//i.test(source)) {
       try {
-        const stream = yield siteResolver(source, page);
+        const stream = yield savefiles(source, referer);
         if (stream) return stream;
       } catch (_) {
       }
-      return savefiles(source, referer);
+      return siteResolver(source, page);
     }
-    if (/^https?:\/\/(?:vidara\.to|vidaraa\.cc)\//i.test(source)) return vidara(source, page);
+    if (/^https?:\/\/(?:vidara\.to|vidaraa\.cc|vidara\.so|vidarax\.cc|vidaraw\.com|vidaratem\.com|vidaarax\.com|vidaarax\.net|vidavaca\.net|odysseusa\.cc|handfacesnap\.cc|namefacesnap\.cc|thebesthosterv\.com|vidmatrixa\.com|vidchampions\.com|antarcticadocs\.com|nameitweb\.com)\//i.test(source)) return vidara(source, page);
     if (/^https?:\/\/(?:byse\.sx|bysevepoin\.com)\//i.test(source)) return byse(source, page);
     if (/^https?:\/\/(?:[^/]+\.)?voe\.sx\//i.test(source)) return voe(source);
     return null;
@@ -1553,7 +1586,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
         try {
           const stream = yield resolve(server, page);
           if (!stream || !/^https?:\/\//i.test(stream.url)) return null;
-          return { name: "GnulaHD", title: (language.label || language.name || "Idioma desconocido") + " \xB7 " + (server.name || "Servidor " + (index + 1)), quality: "Unknown", url: stream.url, headers: stream.headers, type: "hls" };
+          return { name: "GnulaHD", title: (language.label || language.name || "Idioma desconocido") + " \xB7 " + (server.name || "Servidor " + (index + 1)), quality: "Unknown", url: stream.url, headers: stream.headers, type: /\.mp4(?:[?#]|$)/i.test(stream.url) ? "mp4" : "hls" };
         } catch (error) {
           console.log("[GnulaHD] " + (language.label || "Idioma") + " servidor " + (index + 1) + ": " + (error.message || "error"));
           return null;
