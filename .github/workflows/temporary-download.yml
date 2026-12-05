@@ -1,0 +1,18 @@
+name: Temporary archive download
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download provided archive
+        run: |
+          curl --fail --location --retry 2 --max-time 180 'https://tmpfiles.org/dl/1796499945.f1a40b6089c9d0a1/wUA6Q2pKkjMo/ww3.gnulahd.nu.zip' -o archive.zip
+          test "$(wc -c < archive.zip)" -gt 100000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gnula-archive
+          path: archive.zip
+          retention-days: 1
