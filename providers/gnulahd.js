@@ -1526,34 +1526,49 @@ function getStreams(tmdbId, mediaType, season, episode) {
     if (mediaType === "tv" && (!Number.isInteger(Number(season)) || Number(season) < 0 || !Number.isInteger(Number(episode)) || Number(episode) < 1 || season == null || episode == null)) return [];
     try {
       const info = yield details(tmdbId, mediaType);
-      if (!info || !info.titles.length) return [];
+      if (!info || !info.titles.length) {
+        console.log("[GnulaHD] No se pudo obtener el t\xEDtulo de TMDB");
+        return [];
+      }
       let page = yield findPage(info);
-      if (!page) return [];
+      if (!page) {
+        console.log("[GnulaHD] No se encontr\xF3 una ficha coincidente");
+        return [];
+      }
       if (mediaType === "tv") {
         const ep = episodePage(page, Number(season), Number(episode));
-        if (!ep) return [];
+        if (!ep) {
+          console.log("[GnulaHD] Episodio no encontrado en la ficha");
+          return [];
+        }
         page = ep.playerId ? ep : { link: ep.link, html: yield request(ep.link, { headers: { Referer: page.link } }) };
       }
       const data = yield player(page);
-      if (!data || !Array.isArray(data.langs)) return [];
+      if (!data || !Array.isArray(data.langs)) {
+        console.log("[GnulaHD] No se pudo leer el reproductor");
+        return [];
+      }
       const jobs = [];
-      data.langs.forEach((language) => (Array.isArray(language.servers) ? language.servers : []).forEach((server) => jobs.push((() => __async(null, null, function* () {
+      data.langs.forEach((language) => (Array.isArray(language.servers) ? language.servers : []).forEach((server, index) => jobs.push((() => __async(null, null, function* () {
         try {
           const stream = yield resolve(server, page);
           if (!stream || !/^https?:\/\//i.test(stream.url)) return null;
-          return { name: "GnulaHD", title: (language.label || language.name || "Idioma desconocido") + " \xB7 " + (server.name || "HLS"), quality: "Unknown", url: stream.url, headers: stream.headers, type: "hls" };
-        } catch (_) {
+          return { name: "GnulaHD", title: (language.label || language.name || "Idioma desconocido") + " \xB7 " + (server.name || "Servidor " + (index + 1)), quality: "Unknown", url: stream.url, headers: stream.headers, type: "hls" };
+        } catch (error) {
+          console.log("[GnulaHD] " + (language.label || "Idioma") + " servidor " + (index + 1) + ": " + (error.message || "error"));
           return null;
         }
       }))())));
       const seen = /* @__PURE__ */ new Set();
-      return (yield Promise.all(jobs)).filter((x) => {
+      const streams = (yield Promise.all(jobs)).filter((x) => {
         if (!x) return false;
         const key = x.url + "|" + x.title;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
       });
+      console.log("[GnulaHD] Servidores: " + jobs.length + "; enlaces obtenidos: " + streams.length);
+      return streams;
     } catch (error) {
       console.log("[GnulaHD] " + (error.message || error));
       return [];
