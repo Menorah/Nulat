@@ -15,19 +15,20 @@ jobs:
           node <<'JS'
           const provider = require('./providers/gnulahd.js');
           const raw = global.fetch;
+          let stats = [];
           global.fetch = async (url, opts) => {
             try {
-              const r = await raw(url, opts);
-              const u = new URL(url);
-              let kind = u.hostname === 'api.themoviedb.org' ? 'TMDB' : u.hostname === 'ww3.gnulahd.nu' ? (u.pathname.includes('wp-json') ? 'player' : u.searchParams.has('s') ? 'busqueda' : 'ficha') : 'host';
-              console.log('::notice title=Solicitud::' + kind + ' HTTP ' + r.status);
-              return r;
-            } catch(e) { console.log('::notice title=Red::' + e.message); throw e; }
+              const r = await raw(url, opts); const u = new URL(url);
+              let kind = u.hostname === 'api.themoviedb.org' ? 'TMDB' : u.hostname === 'ww3.gnulahd.nu' ? (u.pathname.includes('wp-json') ? 'player' : u.pathname.includes('/panel/') ? 'panel' : u.searchParams.has('s') ? 'busqueda' : 'ficha') : 'host:' + u.hostname;
+              let suffix = '';
+              if (kind === 'player' && r.ok) { try { let x = await r.clone().json(); let b = Buffer.from(x.p,'base64'); let k=[103,78,55,100]; let d=JSON.parse(Buffer.from(b.map((v,i)=>v^k[i%4])).toString()); suffix=' langs=' + d.langs.map(l => l.label+':'+l.servers.map(s=>{try{return new URL(s.src).hostname}catch(e){return 'bad'}}).join(',')).join(';'); } catch(e) { suffix=' decode_error'; } }
+              stats.push(kind + '=' + r.status + suffix); return r;
+            } catch(e) { stats.push('error=' + e.message); throw e; }
           };
           (async () => {
             for (const [id,season,episode] of [['65494',1,1], ['157239',1,9]]) {
-              const streams = await provider.getStreams(id,'tv',season,episode);
-              console.log('::notice title=Resultado::TMDB ' + id + ' streams=' + streams.length);
+              stats=[]; const streams = await provider.getStreams(id,'tv',season,episode);
+              console.log('::notice title=Resultado::TMDB ' + id + ' streams=' + streams.length + ' ' + stats.join(' | ').slice(0,2000));
             }
           })().catch(e => { console.error(e); process.exitCode = 1; });
           JS
