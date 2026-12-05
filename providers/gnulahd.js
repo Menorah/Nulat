@@ -4945,7 +4945,10 @@ var require_byse_auth = __commonJS({
             if (word !== 0) break;
           }
           if (bits >= target) return String(n);
-          if (n && n % 1e3 === 0) yield Promise.resolve();
+          if (n && n % 32 === 0) {
+            if (typeof setTimeout === "function") yield new Promise((resolve2) => setTimeout(resolve2, 0));
+            else yield Promise.resolve();
+          }
         }
         return null;
       });

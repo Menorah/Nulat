@@ -44,7 +44,12 @@ async function solvePow(nonce, difficulty) {
     const words = powHash(utf8(nonce + ':' + n)); let bits = 0;
     for (const word of words) { bits += Math.clz32(word); if (word !== 0) break; }
     if (bits >= target) return String(n);
-    if (n && n % 1000 === 0) await Promise.resolve();
+    // A microtask-only yield (Promise.resolve) does not let Nuvio's network
+    // callbacks and timeout timers run. Yield to the timer queue regularly.
+    if (n && n % 32 === 0) {
+      if (typeof setTimeout === 'function') await new Promise(resolve => setTimeout(resolve, 0));
+      else await Promise.resolve();
+    }
   }
   return null;
 }

@@ -38,3 +38,16 @@ test('no usa aleatoriedad insegura cuando no hay RNG criptográfico', async () =
 test('PoW rechaza dificultades inválidas sin debilitar el desafío', async () => {
   assert.equal(await solvePow('nonce',29),null); assert.equal(await solvePow('nonce',0),null);
 });
+test('el cálculo Byse deja ejecutar temporizadores y no bloquea otros servidores', async () => {
+  let timerRan = false;
+  const realNow = Date.now;
+  let calls = 0;
+  // Stop after enough hashes to require a timer-queue yield.
+  Date.now = () => calls++ > 40 ? 3000 : 0;
+  try {
+    const timer = new Promise(resolve => setTimeout(() => { timerRan = true; resolve(); }, 0));
+    await solvePow('prueba-de-concurrencia', 28);
+    assert.equal(timerRan, true);
+    await timer;
+  } finally { Date.now = realNow; }
+});
