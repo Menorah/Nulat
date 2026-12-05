@@ -55,3 +55,27 @@ test('resuelve Voe y conserva idiomas con el mismo enlace', async () => {
   const result = await getStreams('42','movie');
   assert.equal(result.length, 2); assert.equal(result[0].url,source); assert.match(result[1].title,/Subtitulado/);
 });
+test('usa id y token de la tarjeta del episodio, sin depender de la página del episodio', async () => {
+  const calls=[];
+  global.fetch = async url => {
+    calls.push(url);
+    if (url.includes('api.themoviedb.org')) return response(JSON.stringify({id:42,name:'The Crown',first_air_date:'2016-01-01'}));
+    if (url.includes('/?s=')) return response('<a class="gnrd-card" href="/ver/the-crown/"><span class="gnrd-card-title">The Crown</span>2016</a>');
+    if (url.endsWith('/ver/the-crown/')) return response('<a class="gnrd-epc" href="/the-crown-6x09/" data-id="526797" data-t="abcdef" data-s="6" data-e="9">Episodio 9</a>');
+    if (url.includes('/wp-json/')) return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://cdn.example/test.m3u8'}]}]})}));
+    return response('',false);
+  };
+  const result=await getStreams('42','tv',6,9);
+  assert.equal(result.length,1); assert.ok(calls.some(x => x.includes('player?id=526797&t=abcdef'))); assert.equal(calls.some(x=>x.endsWith('/the-crown-6x09/')),false);
+});
+test('usa el resolvedor SaveFiles de Gnula con el token de la ficha', async () => {
+  global.fetch=async url => {
+    if (url.includes('api.themoviedb.org')) return response(JSON.stringify({id:42,title:'Movie',release_date:'2020-01-01'}));
+    if (url.includes('/?s=')) return response('<a class="gnrd-card" href="/ver/movie/"><span class="gnrd-card-title">Movie</span>2020</a>');
+    if (url.endsWith('/ver/movie/')) return response('var _gnrdPid=1; var _gnrdTok="abcdef"; var SF_RESOLVE=\'/panel/savefiles-resolve.php\', SF_AUTH=\'&t=abcdef\';');
+    if (url.includes('/wp-json/')) return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://savefiles.com/e/abc'}]}]})}));
+    if (url.includes('/panel/savefiles-resolve.php?code=abc&t=abcdef')) return response(JSON.stringify({master:'https://cdn.example/test.m3u8'}));
+    return response('',false);
+  };
+  assert.equal((await getStreams('42','movie'))[0].url,'https://cdn.example/test.m3u8');
+});

@@ -1,6 +1,6 @@
 # Nulat — GnulaHD para Nuvio
 
-Proveedor para películas y series de `https://ww3.gnulahd.nu/`. Recibe un ID de TMDB, busca el título en GnulaHD, identifica el episodio cuando corresponde y trata de obtener enlaces HLS del reproductor. Solo devuelve URLs reproducibles, no páginas de inserción. Actualmente reconoce HLS directo y los hosts SaveFiles y Voe; los demás servidores se omiten. La calidad se indica como desconocida si no puede determinarse.
+Proveedor para películas y series de `https://ww3.gnulahd.nu/`. Recibe un ID de TMDB, busca el título en GnulaHD, identifica el episodio cuando corresponde y trata de obtener enlaces HLS del reproductor. Solo devuelve URLs reproducibles, no páginas de inserción. Actualmente reconoce HLS directo y los hosts SaveFiles y Voe; para SaveFiles también utiliza el resolvedor presente en la ficha cuando está disponible; los demás servidores se omiten. La calidad se indica como desconocida si no puede determinarse.
 
 **Estado:** implementación preliminar basada en la estructura disponible y referencias públicas. Las pruebas incluidas usan respuestas simuladas; no se ha verificado contra el sitio real ni dentro de Nuvio. El sitio, sus servidores y la API de TMDB pueden cambiar o dejar de estar disponibles. El acceso a TMDB utiliza la clave pública empleada por proveedores de la plantilla de Nuvio.
 

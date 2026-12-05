@@ -134,16 +134,22 @@ function findPage(info) {
     return null;
   });
 }
-function episodeLink(html, season, episode) {
+function episodePage(page, season, episode) {
   const re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
   let m;
   const pattern = new RegExp("(?:^|[^0-9])0*" + season + "\\s*x\\s*0*" + episode + "(?:[^0-9]|$)|s0*" + season + "[ ._-]*e0*" + episode + "(?:[^0-9]|$)", "i");
-  while (m = re.exec(html)) {
-    const href = attr(m[1], "href");
-    const link = url(href);
-    if (href && sameSite(link) && pattern.test(href + " " + plain(m[2]) + " " + attr(m[1], "title"))) return link;
+  let fallback = null;
+  while (m = re.exec(page.html)) {
+    const href = attr(m[1], "href"), link = url(href);
+    if (!href || !sameSite(link)) continue;
+    const ds = attr(m[1], "data-s"), de = attr(m[1], "data-e");
+    const matches = ds !== "" && de !== "" ? Number(ds) === season && Number(de) === episode : pattern.test(href + " " + plain(m[2]) + " " + attr(m[1], "title"));
+    if (!matches) continue;
+    const id = attr(m[1], "data-id"), token = attr(m[1], "data-t");
+    if (/^\d+$/.test(id) && /^[a-f\d]+$/i.test(token)) return { link, html: page.html, playerId: id, playerToken: token };
+    if (!fallback) fallback = { link };
   }
-  return "";
+  return fallback;
 }
 function unpack(encoded) {
   const binary = atob(encoded);
@@ -154,8 +160,8 @@ function unpack(encoded) {
 }
 function player(page) {
   return __async(this, null, function* () {
-    const id = page.html.match(/\b_gnrdPid\s*=\s*(\d+)/);
-    const token = page.html.match(/\b_gnrdTok\s*=\s*['"]([a-f\d]+)['"]/i);
+    const id = page.playerId ? [null, page.playerId] : page.html.match(/\b_gnrdPid\s*=\s*(\d+)/);
+    const token = page.playerToken ? [null, page.playerToken] : page.html.match(/\b_gnrdTok\s*=\s*['"]([a-f\d]+)['"]/i);
     if (!id || !token) return null;
     const api = BASE + "/wp-json/gnrd/v1/player?id=" + encodeURIComponent(id[1]) + "&t=" + encodeURIComponent(token[1]);
     const data = JSON.parse(yield request(api, { headers: { Referer: page.link, Origin: BASE } }));
@@ -209,11 +215,30 @@ function voe(embed) {
     return { url: decoded.source, headers: { Referer: origin(current) + "/", "User-Agent": UA } };
   });
 }
-function resolve(server, referer) {
+function siteResolver(source, page) {
   return __async(this, null, function* () {
+    const settings = page.html.match(/\bSF_RESOLVE\s*=\s*['"](\/panel\/savefiles-resolve\.php)['"]\s*,\s*SF_AUTH\s*=\s*['"]&t=([a-f0-9]+)['"]/i);
+    const code = source.match(/^https?:\/\/(?:www\.)?savefiles\.com\/(?:e\/)?([a-z0-9]+)(?:[/?#]|$)/i);
+    if (!settings || !code) return null;
+    const api = BASE + settings[1] + "?code=" + encodeURIComponent(code[1]) + "&t=" + encodeURIComponent(settings[2]) + "&flat=1";
+    const result = JSON.parse(yield request(api, { headers: { Referer: page.link } }));
+    if (!result || !/^https?:\/\//i.test(result.master || "")) return null;
+    return { url: result.master, headers: { Referer: BASE + "/", "User-Agent": UA } };
+  });
+}
+function resolve(server, page) {
+  return __async(this, null, function* () {
+    const referer = page.link;
     const source = server && server.src || "";
     if (/^https?:\/\/[^/]+\.m3u8(?:[?#]|$)/i.test(source) || /^https?:\/\/[^\s]+\.m3u8(?:[?#][^\s]*)?$/i.test(source)) return { url: source, headers: { Referer: referer, "User-Agent": UA } };
-    if (/^https?:\/\/(?:[^/]+\.)?savefiles\.com\//i.test(source)) return savefiles(source, referer);
+    if (/^https?:\/\/(?:[^/]+\.)?savefiles\.com\//i.test(source)) {
+      try {
+        const stream = yield siteResolver(source, page);
+        if (stream) return stream;
+      } catch (_) {
+      }
+      return savefiles(source, referer);
+    }
     if (/^https?:\/\/(?:[^/]+\.)?voe\.(?:sx|[a-z]{2,})(?::\d+)?\//i.test(source)) return voe(source);
     return null;
   });
@@ -228,16 +253,16 @@ function getStreams(tmdbId, mediaType, season, episode) {
       let page = yield findPage(info);
       if (!page) return [];
       if (mediaType === "tv") {
-        const link = episodeLink(page.html, Number(season), Number(episode));
-        if (!link) return [];
-        page = { link, html: yield request(link, { headers: { Referer: page.link } }) };
+        const ep = episodePage(page, Number(season), Number(episode));
+        if (!ep) return [];
+        page = ep.playerId ? ep : { link: ep.link, html: yield request(ep.link, { headers: { Referer: page.link } }) };
       }
       const data = yield player(page);
       if (!data || !Array.isArray(data.langs)) return [];
       const jobs = [];
       data.langs.forEach((language) => (Array.isArray(language.servers) ? language.servers : []).forEach((server) => jobs.push((() => __async(null, null, function* () {
         try {
-          const stream = yield resolve(server, page.link);
+          const stream = yield resolve(server, page);
           if (!stream || !/^https?:\/\//i.test(stream.url)) return null;
           return { name: "GnulaHD", title: (language.label || language.name || "Idioma desconocido") + " \xB7 " + (server.name || "HLS"), quality: "Unknown", url: stream.url, headers: stream.headers, type: "hls" };
         } catch (_) {
