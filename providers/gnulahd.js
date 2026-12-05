@@ -5059,7 +5059,6 @@ var { gcm } = require_aes();
 var BASE = "https://ww3.gnulahd.nu";
 var TMDB_KEY = "439c478a771f35c05022f9feabcca01c";
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-var HOST_GROUP = false ? "all" : "fast";
 var BYSE_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
 function bounded(promise, ms) {
   return __async(this, null, function* () {
@@ -5462,8 +5461,6 @@ function getStreams(tmdbId, mediaType, season, episode) {
       const jobs = [], shared = /* @__PURE__ */ Object.create(null);
       data.langs.forEach((language) => (Array.isArray(language.servers) ? language.servers : []).forEach((server, index) => {
         const source = String(server && server.src || "").split("#")[0];
-        const byseHost = isByseSource(source);
-        if (HOST_GROUP === "byse" && !byseHost || HOST_GROUP === "fast" && byseHost) return;
         if (!shared[source]) shared[source] = bounded(resolve(server, page), 18e3);
         jobs.push((() => __async(null, null, function* () {
           try {

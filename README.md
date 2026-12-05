@@ -17,7 +17,7 @@ npm test
 npm start
 ```
 
-La fuente está en `src/gnulahd/` y `npm run build` genera `providers/gnulahd.js` y `providers/gnulahd-byse.js`, con el formato CommonJS y el destino ES2016 recomendados en la documentación para Hermes. No modifiques el archivo generado directamente. `npm start` expone el manifiesto y el proveedor en el puerto 3000 para el Plugin Tester; desde otro dispositivo usa la dirección accesible del equipo que ejecuta el servidor, no `localhost` del dispositivo. Prueba también en el Plugin Tester de Nuvio: los tests de Node no garantizan compatibilidad con Hermes ni reproducción real.
+La fuente está en `src/gnulahd/` y `npm run build` genera `providers/gnulahd.js`, con el formato CommonJS y el destino ES2016 recomendados en la documentación para Hermes. No modifiques el archivo generado directamente. `npm start` expone el manifiesto y el proveedor en el puerto 3000 para el Plugin Tester; desde otro dispositivo usa la dirección accesible del equipo que ejecuta el servidor, no `localhost` del dispositivo. Prueba también en el Plugin Tester de Nuvio: los tests de Node no garantizan compatibilidad con Hermes ni reproducción real.
 
 Para depurar cambios del sitio, son útiles los HTML originales de una búsqueda, una ficha de película, una ficha de serie y uno de sus episodios (incluidos sus scripts). No incluyas cookies, credenciales ni datos personales.
 
@@ -29,6 +29,6 @@ Byse incluye una ruta experimental de autenticación con P-256, sesión y desaf�
 
 Las peticiones y la resolución de cada servidor tienen límites de espera para que un host lento no bloquee indefinidamente a los demás. Esto no garantiza que los servidores acepten solicitudes desde todas las redes ni que Nuvio reproduzca el contenido.
 
-## Carga por tandas
+## Carga de fuentes
 
-Desde 1.7.0 el manifiesto declara dos scrapers: GnulaHD (SaveFiles, Vidara, Voe y fuentes HLS directas) y GnulaHD · Byse. Nuvio Mobile puede mostrar los resultados de cada scraper cuando termina, de modo que los desafíos de Byse no retrasen al otro grupo. La API documentada no permite emitir resultados individuales desde un único scraper. El agrupamiento visual depende de los ajustes de Nuvio. Ambos scrapers deben estar activados para consultar todos los servidores. Cada uno repite la búsqueda de la ficha, por lo que hay más peticiones a TMDB y GnulaHD. Dentro de un scraper, las fuentes iguales se resuelven una sola vez sin perder sus etiquetas de idioma.
+Desde 1.7.1 todos los servidores se consultan en el scraper GnulaHD para evitar depender de la instalación de un segundo scraper. Las consultas de servidores se hacen en paralelo y las fuentes iguales se resuelven una sola vez por búsqueda sin perder las etiquetas de idioma. Nuvio recibe la lista completa al terminar el scraper; la API documentada no permite emitir enlaces individuales progresivamente.

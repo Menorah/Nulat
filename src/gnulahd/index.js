@@ -2,7 +2,6 @@ const { gcm } = require('@noble/ciphers/aes');
 const BASE = 'https://ww3.gnulahd.nu';
 const TMDB_KEY = '439c478a771f35c05022f9feabcca01c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
-const HOST_GROUP = typeof NULAT_HOST_GROUP === 'undefined' ? 'all' : NULAT_HOST_GROUP;
 const BYSE_UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
 
 // Nuvio Mobile gives the entire scraper 60 seconds. A single stalled host must
@@ -310,8 +309,6 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     const jobs = [], shared = Object.create(null);
     data.langs.forEach(language => (Array.isArray(language.servers) ? language.servers : []).forEach((server, index) => {
       const source = String(server && server.src || '').split('#')[0];
-      const byseHost = isByseSource(source);
-      if ((HOST_GROUP === 'byse' && !byseHost) || (HOST_GROUP === 'fast' && byseHost)) return;
       // Reuse the same resolution inside this search, retaining each language label.
       if (!shared[source]) shared[source] = bounded(resolve(server, page), 18000);
       jobs.push((async () => {

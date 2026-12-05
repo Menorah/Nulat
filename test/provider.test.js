@@ -248,9 +248,8 @@ test('un servidor que no responde no impide devolver otras fuentes', async () =>
     assert.equal(streams[0].url,'https://cdn.example/movie.m3u8');
   } finally { global.setTimeout = realTimer; }
 });
-test('los scrapers publicados separan Byse y entregan las demás fuentes sin esperarlo', async () => {
-  const fast = require('../providers/gnulahd.js').getStreams;
-  const byse = require('../providers/gnulahd-byse.js').getStreams;
+test('el scraper publicado incluye Byse y otros hosts y reutiliza fuentes repetidas', async () => {
+  const published = require('../providers/gnulahd.js').getStreams;
   const crypto=require('node:crypto'),key=Buffer.alloc(32,5),iv=Buffer.alloc(12,9),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
   const payload=Buffer.concat([cipher.update(JSON.stringify({sources:[{url:'https://cdn.example/byse.m3u8'}]})),cipher.final(),cipher.getAuthTag()]).toString('base64url');
   let release; const gate = new Promise(resolve => { release = resolve; }); let dlCalls=0;
@@ -266,8 +265,8 @@ test('los scrapers publicados separan Byse y entregan las demás fuentes sin esp
     return response('',false);
   };
   try {
-    const late=byse('42','movie'); const early=await fast('42','movie');
-    assert.equal(early.length,2);assert.ok(early.every(s=>s.name.includes('SaveFiles')));assert.equal(dlCalls,1);
-    release(); const later=await late;assert.equal(later.length,2);assert.ok(later.every(s=>s.name.includes('Byse')));
+    const pending=published('42','movie'); release(); const streams=await pending;
+    assert.equal(streams.length,4);assert.equal(streams.filter(s=>s.name.includes('SaveFiles')).length,2);
+    assert.equal(streams.filter(s=>s.name.includes('Byse')).length,2);assert.equal(dlCalls,1);
   } finally { release(); }
 });

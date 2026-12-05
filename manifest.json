@@ -1,43 +1,19 @@
 {
   "name": "Nulat",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Proveedor GnulaHD para Nuvio",
   "scrapers": [
     {
       "id": "gnulahd",
       "name": "GnulaHD",
-      "description": "SaveFiles, Vidara y Voe",
-      "version": "1.7.0",
+      "description": "SaveFiles, Vidara, Voe y Byse",
+      "version": "1.7.1",
       "author": "Nulat",
       "supportedTypes": [
         "movie",
         "tv"
       ],
       "filename": "providers/gnulahd.js",
-      "enabled": true,
-      "logo": "",
-      "contentLanguage": [
-        "es"
-      ],
-      "formats": [
-        "m3u8",
-        "mp4"
-      ],
-      "limited": false,
-      "disabledPlatforms": [],
-      "supportsExternalPlayer": true
-    },
-    {
-      "id": "gnulahd-byse",
-      "name": "GnulaHD · Byse",
-      "description": "Fuentes Byse",
-      "version": "1.7.0",
-      "author": "Nulat",
-      "supportedTypes": [
-        "movie",
-        "tv"
-      ],
-      "filename": "providers/gnulahd-byse.js",
       "enabled": true,
       "logo": "",
       "contentLanguage": [
