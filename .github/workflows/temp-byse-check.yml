@@ -1,0 +1,28 @@
+name: Diagnóstico temporal Byse 4x07
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Examinar respuestas sin registrar enlaces privados
+        run: |
+          node <<'JS'
+          const provider = require('./providers/gnulahd.js'); const fetchRaw = global.fetch; let probes=[];
+          const mobile='Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+          global.fetch=async (u,o={})=>{
+            const r=await fetchRaw(u,{...o,signal:AbortSignal.timeout(10000)});
+            if (/\.m3u8(?:[?#]|$)/i.test(u) && o.headers && /byse|\b[0-9]+fitus\b/i.test(o.headers.Referer||'')) {
+              const label=new URL(u).hostname; let body='';try{body=await r.clone().text()}catch{}
+              const alt=await fetchRaw(u,{headers:{...o.headers,'User-Agent':mobile},signal:AbortSignal.timeout(10000)}).catch(()=>null);
+              probes.push(label+':desktop='+r.status+',mobile='+(alt?alt.status:'error')+',hls='+body.includes('#EXTM3U')+',len='+body.length+',json='+body.trim().startsWith('{'));
+            }
+            return r;
+          };
+          (async()=>{const streams=await provider.getStreams('153312','tv',4,7); console.log('::notice title=Resultados::Fuentes='+streams.map(s=>(s.name.match(/SaveFiles|Vidara|Voe|Byse/)||['otro'])[0]).join(',')+'; CDN='+probes.join('|'));})().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
