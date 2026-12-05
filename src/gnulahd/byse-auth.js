@@ -2,7 +2,7 @@
 // Keys are ephemeral and generated only with a cryptographically secure RNG.
 const { p256 } = require('@noble/curves/p256');
 const { sha256 } = require('@noble/hashes/sha256');
-const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
 const pending = Object.create(null);
 const cache = Object.create(null);
 function utf8(s) {

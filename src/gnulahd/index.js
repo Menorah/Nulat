@@ -2,6 +2,7 @@ const { gcm } = require('@noble/ciphers/aes');
 const BASE = 'https://ww3.gnulahd.nu';
 const TMDB_KEY = '439c478a771f35c05022f9feabcca01c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+const BYSE_UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
 
 async function request(url, options = {}) {
   const response = await fetch(url, { ...options, headers: { 'User-Agent': UA, ...options.headers } });
@@ -217,7 +218,7 @@ async function byse(source, page) {
   if (!host || !match) return null;
   let data = null;
   for (const path of ['/embed/details', '/details']) {
-    try { data = JSON.parse(await request(host + '/api/videos/' + encodeURIComponent(match[1]) + path, { headers: { Referer: source, 'X-Embed-Parent': page.link } })); if (data && data.embed_frame_url) break; } catch (_) { /* try alternate endpoint */ }
+    try { data = JSON.parse(await request(host + '/api/videos/' + encodeURIComponent(match[1]) + path, { headers: { 'User-Agent': BYSE_UA, Referer: source, 'X-Embed-Parent': page.link } })); if (data && data.embed_frame_url) break; } catch (_) { /* try alternate endpoint */ }
   }
   const frame = data && data.embed_frame_url || '';
   const frameHost = origin(frame);
@@ -228,7 +229,7 @@ async function byse(source, page) {
   for (const target of targets) {
     let decoded = null;
     try {
-      const raw = JSON.parse(await request(target.base + '/api/videos/' + encodeURIComponent(target.code) + '/embed/playback', { headers: { Referer: target.ref, 'X-Embed-Parent': source } }));
+      const raw = JSON.parse(await request(target.base + '/api/videos/' + encodeURIComponent(target.code) + '/embed/playback', { headers: { 'User-Agent': BYSE_UA, Referer: target.ref, 'X-Embed-Parent': source } }));
       decoded = decodeBysePlayback(raw && raw.playback);
     } catch (_) { /* Try the attested path. */ }
     if (!decoded || !Array.isArray(decoded.sources) || !decoded.sources.length) {
@@ -239,7 +240,7 @@ async function byse(source, page) {
     const candidates = decoded.sources.filter(x => /^https?:\/\//i.test(x.url || ''));
     candidates.sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0) || (Number(b.bitrate_kbps) || 0) - (Number(a.bitrate_kbps) || 0));
     if (!candidates.length) continue;
-    const headers = { Referer: target.base + '/', Origin: target.base, 'User-Agent': UA };
+    const headers = { Referer: target.base + '/', Origin: target.base, 'User-Agent': BYSE_UA };
     // Byse can return a signed source for a playlist that no longer exists.
     // A network error or access denial is inconclusive; reject only 404/410.
     let candidate = null;

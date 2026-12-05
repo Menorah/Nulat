@@ -215,3 +215,19 @@ test('Byse omite listas inexistentes pero conserva candidatas accesibles', async
   };
   const streams=await getStreams('42','movie'); assert.equal(streams.length,1); assert.equal(streams[0].url,'https://cdn.example/alive.m3u8');assert.equal(streams[0].quality,'720p');
 });
+test('Byse usa agente móvil para extracción, comprobación y reproducción', async () => {
+  const crypto=require('node:crypto'),key=Buffer.alloc(32,3),iv=Buffer.alloc(12,8),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
+  const payload=Buffer.concat([cipher.update(JSON.stringify({sources:[{url:'https://cdn.example/stream.m3u8',height:720}]})),cipher.final(),cipher.getAuthTag()]).toString('base64url');
+  const userAgents=[];
+  global.fetch=async (url,opts={})=>{
+    if(url.includes('api.themoviedb.org'))return response(JSON.stringify({id:42,title:'Movie',release_date:'2020-01-01'}));
+    if(url.includes('/?s='))return response('<a class="gnrd-card" href="/ver/movie/"><span class="gnrd-card-title">Movie</span></a>');
+    if(url.endsWith('/ver/movie/'))return response('var _gnrdPid=1; var _gnrdTok="abcdef";');
+    if(url.includes('/wp-json/'))return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://bysevepoin.com/e/abc'}]}]})}));
+    if(url.includes('/embed/details')) {userAgents.push(opts.headers['User-Agent']);return response(JSON.stringify({embed_frame_url:'https://embed.example/2cm/abc'}));}
+    if(url.includes('/embed/playback')) {userAgents.push(opts.headers['User-Agent']);return response(JSON.stringify({playback:{iv:iv.toString('base64url'),payload,key_parts:[key.subarray(0,16).toString('base64url'),key.subarray(16).toString('base64url')]}}));}
+    if(url==='https://cdn.example/stream.m3u8') {userAgents.push(opts.headers['User-Agent']);return response('#EXTM3U');}
+    return response('',false);
+  };
+  const streams=await getStreams('42','movie');assert.equal(streams.length,1);assert.equal(userAgents.length,3);userAgents.forEach(a=>assert.match(a,/Android 13.*Chrome\/126.*Mobile/));assert.match(streams[0].headers['User-Agent'],/Android 13/);
+});

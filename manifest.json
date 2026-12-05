@@ -1,13 +1,13 @@
 {
   "name": "Nulat",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "Proveedor GnulaHD para Nuvio",
   "scrapers": [
     {
       "id": "gnulahd",
       "name": "GnulaHD",
       "description": "Películas y series en español",
-      "version": "1.6.1",
+      "version": "1.6.2",
       "author": "Nulat",
       "supportedTypes": [
         "movie",

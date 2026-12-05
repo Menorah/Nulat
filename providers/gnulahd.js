@@ -4869,7 +4869,7 @@ var require_byse_auth = __commonJS({
   "src/gnulahd/byse-auth.js"(exports2, module2) {
     var { p256 } = require_p256();
     var { sha256 } = require_sha256();
-    var MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+    var MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
     var pending = /* @__PURE__ */ Object.create(null);
     var cache = /* @__PURE__ */ Object.create(null);
     function utf8(s) {
@@ -5056,6 +5056,7 @@ var { gcm } = require_aes();
 var BASE = "https://ww3.gnulahd.nu";
 var TMDB_KEY = "439c478a771f35c05022f9feabcca01c";
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+var BYSE_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
 function request(_0) {
   return __async(this, arguments, function* (url2, options = {}) {
     const response = yield fetch(url2, __spreadProps(__spreadValues({}, options), { headers: __spreadValues({ "User-Agent": UA }, options.headers) }));
@@ -5324,7 +5325,7 @@ function byse(source, page) {
     let data = null;
     for (const path of ["/embed/details", "/details"]) {
       try {
-        data = JSON.parse(yield request(host + "/api/videos/" + encodeURIComponent(match[1]) + path, { headers: { Referer: source, "X-Embed-Parent": page.link } }));
+        data = JSON.parse(yield request(host + "/api/videos/" + encodeURIComponent(match[1]) + path, { headers: { "User-Agent": BYSE_UA, Referer: source, "X-Embed-Parent": page.link } }));
         if (data && data.embed_frame_url) break;
       } catch (_) {
       }
@@ -5338,7 +5339,7 @@ function byse(source, page) {
     for (const target of targets) {
       let decoded = null;
       try {
-        const raw = JSON.parse(yield request(target.base + "/api/videos/" + encodeURIComponent(target.code) + "/embed/playback", { headers: { Referer: target.ref, "X-Embed-Parent": source } }));
+        const raw = JSON.parse(yield request(target.base + "/api/videos/" + encodeURIComponent(target.code) + "/embed/playback", { headers: { "User-Agent": BYSE_UA, Referer: target.ref, "X-Embed-Parent": source } }));
         decoded = decodeBysePlayback(raw && raw.playback);
       } catch (_) {
       }
@@ -5354,7 +5355,7 @@ function byse(source, page) {
       const candidates = decoded.sources.filter((x) => /^https?:\/\//i.test(x.url || ""));
       candidates.sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0) || (Number(b.bitrate_kbps) || 0) - (Number(a.bitrate_kbps) || 0));
       if (!candidates.length) continue;
-      const headers = { Referer: target.base + "/", Origin: target.base, "User-Agent": UA };
+      const headers = { Referer: target.base + "/", Origin: target.base, "User-Agent": BYSE_UA };
       let candidate = null;
       for (const item of candidates) {
         if (/\.m3u8(?:[?#]|$)/i.test(item.url)) {
