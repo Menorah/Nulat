@@ -5057,11 +5057,26 @@ var BASE = "https://ww3.gnulahd.nu";
 var TMDB_KEY = "439c478a771f35c05022f9feabcca01c";
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 var BYSE_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
+function bounded(promise, ms) {
+  return __async(this, null, function* () {
+    if (typeof setTimeout !== "function" || typeof clearTimeout !== "function") return promise;
+    let timer;
+    try {
+      return yield Promise.race([promise, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Tiempo de espera agotado")), ms);
+      })]);
+    } finally {
+      if (timer !== void 0) clearTimeout(timer);
+    }
+  });
+}
 function request(_0) {
   return __async(this, arguments, function* (url2, options = {}) {
-    const response = yield fetch(url2, __spreadProps(__spreadValues({}, options), { headers: __spreadValues({ "User-Agent": UA }, options.headers) }));
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    return response.text();
+    return bounded((() => __async(null, null, function* () {
+      const response = yield fetch(url2, __spreadProps(__spreadValues({}, options), { headers: __spreadValues({ "User-Agent": UA }, options.headers) }));
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return response.text();
+    }))(), 7e3);
   });
 }
 function attr(text, name) {
@@ -5419,7 +5434,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
         console.log("[GnulaHD] No se pudo obtener el t\xEDtulo de TMDB");
         return [];
       }
-      let page = yield findPage(info);
+      let page = yield bounded(findPage(info), 18e3);
       if (!page) {
         console.log("[GnulaHD] No se encontr\xF3 una ficha coincidente");
         return [];
@@ -5440,7 +5455,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
       const jobs = [];
       data.langs.forEach((language) => (Array.isArray(language.servers) ? language.servers : []).forEach((server, index) => jobs.push((() => __async(null, null, function* () {
         try {
-          const stream = yield resolve(server, page);
+          const stream = yield bounded(resolve(server, page), 18e3);
           if (!stream || !/^https?:\/\//i.test(stream.url)) return null;
           const lang = language.label || language.name || "Idioma desconocido";
           const display = streamName(info, page, mediaType, season, episode, server, lang, index);

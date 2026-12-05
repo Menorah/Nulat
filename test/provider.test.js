@@ -231,3 +231,20 @@ test('Byse usa agente móvil para extracción, comprobación y reproducción', a
   };
   const streams=await getStreams('42','movie');assert.equal(streams.length,1);assert.equal(userAgents.length,3);userAgents.forEach(a=>assert.match(a,/Android 13.*Chrome\/126.*Mobile/));assert.match(streams[0].headers['User-Agent'],/Android 13/);
 });
+test('un servidor que no responde no impide devolver otras fuentes', async () => {
+  const realTimer = global.setTimeout;
+  global.setTimeout = (fn, ms) => realTimer(fn, Math.min(ms, 30));
+  global.fetch = async url => {
+    if (url.includes('api.themoviedb.org')) return response(JSON.stringify({id:42,title:'Movie',release_date:'2020-01-01'}));
+    if (url.includes('/?s=')) return response('<a class="gnrd-card" href="/ver/movie/"><span class="gnrd-card-title">Movie</span></a>');
+    if (url.endsWith('/ver/movie/')) return response('var _gnrdPid=1; var _gnrdTok="abcdef";');
+    if (url.includes('/wp-json/')) return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://savefiles.com/e/hang'},{src:'https://cdn.example/movie.m3u8'}]}]})}));
+    if (url.includes('savefiles.com')) return new Promise(() => {});
+    return response('',false);
+  };
+  try {
+    const streams = await getStreams('42','movie');
+    assert.equal(streams.length,1);
+    assert.equal(streams[0].url,'https://cdn.example/movie.m3u8');
+  } finally { global.setTimeout = realTimer; }
+});

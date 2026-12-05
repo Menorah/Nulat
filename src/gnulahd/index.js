@@ -4,10 +4,21 @@ const TMDB_KEY = '439c478a771f35c05022f9feabcca01c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const BYSE_UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
 
+// Nuvio Mobile gives the entire scraper 60 seconds. A single stalled host must
+// not keep already-resolved streams from being returned to the application.
+async function bounded(promise, ms) {
+  if (typeof setTimeout !== 'function' || typeof clearTimeout !== 'function') return promise;
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Tiempo de espera agotado')), ms); })]);
+  } finally { if (timer !== undefined) clearTimeout(timer); }
+}
 async function request(url, options = {}) {
-  const response = await fetch(url, { ...options, headers: { 'User-Agent': UA, ...options.headers } });
-  if (!response.ok) throw new Error('HTTP ' + response.status);
-  return response.text();
+  return bounded((async () => {
+    const response = await fetch(url, { ...options, headers: { 'User-Agent': UA, ...options.headers } });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return response.text();
+  })(), 7000);
 }
 function attr(text, name) {
   const match = text.match(new RegExp('(?:^|\\s)' + name + '\\s*=\\s*(["\'])(.*?)\\1', 'i'));
@@ -289,12 +300,12 @@ async function getStreams(tmdbId, mediaType, season, episode) {
   if (mediaType === 'tv' && (!Number.isInteger(Number(season)) || Number(season) < 0 || !Number.isInteger(Number(episode)) || Number(episode) < 1 || season == null || episode == null)) return [];
   try {
     const info = await details(tmdbId, mediaType); if (!info || !info.titles.length) { console.log('[GnulaHD] No se pudo obtener el título de TMDB'); return []; }
-    let page = await findPage(info); if (!page) { console.log('[GnulaHD] No se encontró una ficha coincidente'); return []; }
+    let page = await bounded(findPage(info), 18000); if (!page) { console.log('[GnulaHD] No se encontró una ficha coincidente'); return []; }
     if (mediaType === 'tv') { const ep = episodePage(page, Number(season), Number(episode)); if (!ep) { console.log('[GnulaHD] Episodio no encontrado en la ficha'); return []; } page = ep.playerId ? ep : { link: ep.link, episodeTitle: ep.episodeTitle, html: await request(ep.link, { headers: { Referer: page.link } }) }; }
     const data = await player(page); if (!data || !Array.isArray(data.langs)) { console.log('[GnulaHD] No se pudo leer el reproductor'); return []; }
     const jobs = [];
     data.langs.forEach(language => (Array.isArray(language.servers) ? language.servers : []).forEach((server, index) => jobs.push((async () => {
-      try { const stream = await resolve(server, page); if (!stream || !/^https?:\/\//i.test(stream.url)) return null; const lang = language.label || language.name || 'Idioma desconocido'; const display = streamName(info, page, mediaType, season, episode, server, lang, index); return { name: display, title: display, language: lang, quality: stream.quality, subtitles: stream.subtitles, url: stream.url, headers: stream.headers, type: /\.mp4(?:[?#]|$)/i.test(stream.url) ? 'mp4' : 'hls' }; } catch (error) { console.log('[GnulaHD] ' + (language.label || 'Idioma') + ' servidor ' + (index + 1) + ': ' + (error.message || 'error')); return null; }
+      try { const stream = await bounded(resolve(server, page), 18000); if (!stream || !/^https?:\/\//i.test(stream.url)) return null; const lang = language.label || language.name || 'Idioma desconocido'; const display = streamName(info, page, mediaType, season, episode, server, lang, index); return { name: display, title: display, language: lang, quality: stream.quality, subtitles: stream.subtitles, url: stream.url, headers: stream.headers, type: /\.mp4(?:[?#]|$)/i.test(stream.url) ? 'mp4' : 'hls' }; } catch (error) { console.log('[GnulaHD] ' + (language.label || 'Idioma') + ' servidor ' + (index + 1) + ': ' + (error.message || 'error')); return null; }
     })())));
     const seen = new Set(); const streams = (await Promise.all(jobs)).filter(x => { if (!x) return false; const key = x.url + '|' + x.title; if (seen.has(key)) return false; seen.add(key); return true; });
     console.log('[GnulaHD] Servidores: ' + jobs.length + '; enlaces obtenidos: ' + streams.length); return streams;
