@@ -139,3 +139,38 @@ test('SaveFiles acepta fuentes empaquetadas y archivos mp4 sin carga previa del 
   assert.equal(streams.length,1); assert.equal(streams[0].url,'https://cdn.example/movie.mp4'); assert.equal(streams[0].type,'mp4');
   assert.equal(calls.some(u=>u.includes('/e/abc')),false);
 });
+test('etiqueta de episodio incluye serie, capítulo, idioma y servidor sin calidad inventada', async () => {
+  global.fetch=async url=>{
+    if(url.includes('api.themoviedb.org'))return response(JSON.stringify({id:153312,name:'Tulsa King',first_air_date:'2022-01-01'}));
+    if(url.includes('/?s='))return response('<a class="gnrd-card" href="/ver/tulsa/"><span class="gnrd-card-title">Tulsa King</span></a>');
+    if(url.endsWith('/ver/tulsa/'))return response('<a class="gnrd-epc" href="/tulsa-1x09/" data-id="1" data-t="abcdef" data-s="1" data-e="9"><span class="gnrd-epc-title">Buen viaje</span></a>');
+    if(url.includes('/wp-json/'))return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://savefiles.com/e/abc'}]},{label:'Subtitulado',servers:[{src:'https://savefiles.com/e/abc'}]}]})}));
+    if(url==='https://savefiles.com/dl')return response('sources: [{file:"https://cdn.example/video.m3u8"}]');
+    return response('',false);
+  };
+  const streams=await getStreams('153312','tv',1,9);
+  assert.equal(streams.length,2);
+  assert.equal(streams[0].name,'Tulsa King · T1 E9 · Buen viaje · SaveFiles · Latino');
+  assert.equal(streams[1].language,'Subtitulado');
+  assert.equal(streams[0].title,streams[0].name); assert.equal(streams[0].quality,undefined);
+});
+test('etiqueta de película incluye nombre y audio sin inventar capítulo', async () => {
+  mock('movie'); const stream=(await getStreams('42','movie'))[0];
+  assert.equal(stream.name,'La película · SaveFiles · Latino'); assert.equal(stream.language,'Latino'); assert.equal(stream.quality,undefined);
+});
+test('Byse usa las claves indicadas por la versión y alterna ruta de detalles', async () => {
+  const crypto=require('node:crypto'),key=Buffer.alloc(32,11),iv=Buffer.alloc(12,9);
+  const cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
+  const encrypted=Buffer.concat([cipher.update(JSON.stringify({sources:[{url:'https://cdn.example/stream.m3u8'}]})),cipher.final(),cipher.getAuthTag()]);
+  let keys=Array(30).fill('AA');keys[1]=key.subarray(0,16).toString('base64url');keys[28]=key.subarray(16).toString('base64url');
+  global.fetch=async url=>{
+    if(url.includes('api.themoviedb.org'))return response(JSON.stringify({id:42,title:'Movie',release_date:'2020-01-01'}));
+    if(url.includes('/?s='))return response('<a class="gnrd-card" href="/ver/movie/"><span class="gnrd-card-title">Movie</span></a>');
+    if(url.endsWith('/ver/movie/'))return response('var _gnrdPid=1; var _gnrdTok="abcdef";');
+    if(url.includes('/wp-json/'))return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://byse.sx/e/abc'}]}]})}));
+    if(url==='https://byse.sx/api/videos/abc/details')return response(JSON.stringify({embed_frame_url:'https://embed.example/2cm/abc'}));
+    if(url==='https://embed.example/api/videos/abc/embed/playback')return response(JSON.stringify({playback:{version:'2',key_parts:keys,iv:iv.toString('base64url'),payload:encrypted.toString('base64url')}}));
+    return response('',false);
+  };
+  const streams=await getStreams('42','movie');assert.equal(streams.length,1);assert.equal(streams[0].url,'https://cdn.example/stream.m3u8');
+});

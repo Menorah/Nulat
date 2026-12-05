@@ -1378,8 +1378,8 @@ function episodePage(page, season, episode) {
     const matches = ds !== "" && de !== "" ? Number(ds) === season && Number(de) === episode : pattern.test(href + " " + plain(m[2]) + " " + attr(m[1], "title"));
     if (!matches) continue;
     const id = attr(m[1], "data-id"), token = attr(m[1], "data-t");
-    if (/^\d+$/.test(id) && /^[a-f\d]+$/i.test(token)) return { link, html: page.html, playerId: id, playerToken: token };
-    if (!fallback) fallback = { link };
+    if (/^\d+$/.test(id) && /^[a-f\d]+$/i.test(token)) return { link, html: page.html, playerId: id, playerToken: token, episodeTitle: classText(m[2], "gnrd-epc-title") };
+    if (!fallback) fallback = { link, episodeTitle: classText(m[2], "gnrd-epc-title") };
   }
   return fallback;
 }
@@ -1528,14 +1528,24 @@ function byse(source, page) {
     const host = origin(source);
     const match = source.match(/\/(?:e|embed)\/([a-z0-9_-]+)(?:[/?#]|$)/i);
     if (!host || !match) return null;
-    const data = JSON.parse(yield request(host + "/api/videos/" + encodeURIComponent(match[1]) + "/embed/details", { headers: { Referer: source, "X-Embed-Parent": page.link } }));
-    const frame = data.embed_frame_url || "";
+    let data = null;
+    for (const path of ["/embed/details", "/details"]) {
+      try {
+        data = JSON.parse(yield request(host + "/api/videos/" + encodeURIComponent(match[1]) + path, { headers: { Referer: source, "X-Embed-Parent": page.link } }));
+        if (data) break;
+      } catch (_) {
+      }
+    }
+    const frame = data && data.embed_frame_url || "";
     const frameHost = origin(frame);
     const frameMatch = frame.match(/\/([a-z0-9_-]+)\/?(?:[?#].*)?$/i);
     if (!/^https:\/\//i.test(frameHost) || /^(?:https:\/\/)(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)/i.test(frameHost) || !frameMatch) return null;
     const playback = JSON.parse(yield request(frameHost + "/api/videos/" + encodeURIComponent(frameMatch[1]) + "/embed/playback", { headers: { Referer: frame, "X-Embed-Parent": source } })).playback;
-    if (!playback || !Array.isArray(playback.key_parts) || playback.key_parts.length !== 2) return null;
-    const first = decodeBase64Url(playback.key_parts[0]), second = decodeBase64Url(playback.key_parts[1]);
+    if (!playback || !Array.isArray(playback.key_parts) || playback.key_parts.length < 2) return null;
+    const version = Number(playback.version);
+    const versioned = Number.isInteger(version) && version >= 1 && version <= 20 && playback.key_parts[version - 1] && playback.key_parts[30 - version];
+    const i = versioned ? version - 1 : 0, j = versioned ? 30 - version : 1;
+    const first = decodeBase64Url(playback.key_parts[i]), second = decodeBase64Url(playback.key_parts[j]);
     const key = new Uint8Array(first.length + second.length);
     key.set(first);
     key.set(second, first.length);
@@ -1563,6 +1573,21 @@ function resolve(server, page) {
     return null;
   });
 }
+function serverLabel(server, index) {
+  const host = origin(String(server && server.src || "")).toLowerCase();
+  if (/savefiles\./.test(host)) return "SaveFiles";
+  if (/vidara|vidavaca|odysseusa|handfacesnap|namefacesnap|thebesthosterv|vidmatrixa|vidchampions|antarcticadocs|nameitweb/.test(host)) return "Vidara";
+  if (/byse/.test(host)) return "Byse";
+  if (/voe\./.test(host)) return "Voe";
+  const label = String(server && (server.title || server.name) || "").trim();
+  return label || "Servidor " + (index + 1);
+}
+function streamName(info, page, mediaType, season, episode, server, language, index) {
+  const name = info.titles[0];
+  const episodeNumber = mediaType === "tv" ? " \xB7 T" + season + " E" + episode : "";
+  const ep = mediaType === "tv" && page.episodeTitle ? " \xB7 " + page.episodeTitle : "";
+  return name + episodeNumber + ep + " \xB7 " + serverLabel(server, index) + " \xB7 " + language;
+}
 function getStreams(tmdbId, mediaType, season, episode) {
   return __async(this, null, function* () {
     if (!/^\d+$/.test(String(tmdbId || "")) || !["movie", "tv"].includes(mediaType)) return [];
@@ -1584,7 +1609,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
           console.log("[GnulaHD] Episodio no encontrado en la ficha");
           return [];
         }
-        page = ep.playerId ? ep : { link: ep.link, html: yield request(ep.link, { headers: { Referer: page.link } }) };
+        page = ep.playerId ? ep : { link: ep.link, episodeTitle: ep.episodeTitle, html: yield request(ep.link, { headers: { Referer: page.link } }) };
       }
       const data = yield player(page);
       if (!data || !Array.isArray(data.langs)) {
@@ -1596,7 +1621,9 @@ function getStreams(tmdbId, mediaType, season, episode) {
         try {
           const stream = yield resolve(server, page);
           if (!stream || !/^https?:\/\//i.test(stream.url)) return null;
-          return { name: "GnulaHD", title: (language.label || language.name || "Idioma desconocido") + " \xB7 " + (server.name || "Servidor " + (index + 1)), quality: "Unknown", url: stream.url, headers: stream.headers, type: /\.mp4(?:[?#]|$)/i.test(stream.url) ? "mp4" : "hls" };
+          const lang = language.label || language.name || "Idioma desconocido";
+          const display = streamName(info, page, mediaType, season, episode, server, lang, index);
+          return { name: display, title: display, language: lang, url: stream.url, headers: stream.headers, type: /\.mp4(?:[?#]|$)/i.test(stream.url) ? "mp4" : "hls" };
         } catch (error) {
           console.log("[GnulaHD] " + (language.label || "Idioma") + " servidor " + (index + 1) + ": " + (error.message || "error"));
           return null;
