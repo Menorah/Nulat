@@ -28,3 +28,30 @@ for (const type of ['movie','tv']) test('mock completo ' + type, async () => {
 });
 test('entradas inválidas no generan peticiones', async () => { let called = false; global.fetch = () => { called = true; }; assert.deepEqual(await getStreams('12','tv',null,1), []); assert.deepEqual(await getStreams('12','other'), []); assert.equal(called, false); });
 test('errores de red devuelven lista vacía', async () => { global.fetch = async () => { throw new Error('red'); }; assert.deepEqual(await getStreams('42','movie'), []); });
+test('encuentra serie por título original aunque el año de la tarjeta difiera', async () => {
+  global.fetch = async url => {
+    if (url.includes('api.themoviedb.org')) return response(JSON.stringify({ id: 99, name: 'Tulsa King', first_air_date: '2022-11-13' }));
+    if (url.includes('/?s=')) return response('<a class="gnrd-card" href="/ver/tulsa-king/"><span class="gnrd-card-title">Rey de Tulsa</span>2024</a>');
+    if (url.endsWith('/ver/tulsa-king/')) return response('<div class="gnrd-fi-orig">Tulsa King</div><a href="/tulsa-king-1x09/">1x09</a>');
+    if (url.endsWith('/tulsa-king-1x09/')) return response('var _gnrdPid=123; var _gnrdTok="abcdef";');
+    if (url.includes('/wp-json/')) return response(JSON.stringify({p: encoded({langs:[{label:'Latino',servers:[{src:'https://cdn.example/video.m3u8'}]}]})}));
+    return response('', false);
+  };
+  const result = await getStreams('99', 'tv', 1, 9);
+  assert.equal(result.length, 1);
+});
+test('resuelve Voe y conserva idiomas con el mismo enlace', async () => {
+  const source = 'https://cdn.example/video.m3u8';
+  const raw = Buffer.from(JSON.stringify({source})).toString('base64').split('').reverse().map(c => String.fromCharCode(c.charCodeAt(0)+3)).join('');
+  const payload = Buffer.from(raw, 'binary').toString('base64').replace(/[a-zA-Z]/g, c => String.fromCharCode((c.charCodeAt(0)-(c <= 'Z' ? 65 : 97)+13)%26+(c <= 'Z' ? 65 : 97)));
+  global.fetch = async url => {
+    if (url.includes('api.themoviedb.org')) return response(JSON.stringify({id: 42, title:'Movie', release_date:'2020-01-01'}));
+    if (url.includes('/?s=')) return response('<a class="gnrd-card" href="/ver/movie/"><span class="gnrd-card-title">Movie</span>2020</a>');
+    if (url.endsWith('/ver/movie/')) return response('var _gnrdPid=1; var _gnrdTok="abcdef";');
+    if (url.includes('/wp-json/')) return response(JSON.stringify({p: encoded({langs:['Latino','Subtitulado'].map(label => ({label,servers:[{src:'https://voe.sx/e/abc'}]}))})}));
+    if (url === 'https://voe.sx/e/abc') return response('<script type="application/json">'+JSON.stringify([payload])+'</script>');
+    return response('',false);
+  };
+  const result = await getStreams('42','movie');
+  assert.equal(result.length, 2); assert.equal(result[0].url,source); assert.match(result[1].title,/Subtitulado/);
+});

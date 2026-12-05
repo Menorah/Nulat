@@ -54,7 +54,7 @@ function attr(text, name) {
   return match ? match[2].replace(/&amp;/g, "&") : "";
 }
 function plain(text) {
-  return String(text || "").replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&(?:nbsp|#160);/g, " ").trim();
+  return String(text || "").replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16))).replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&(?:nbsp|#160);/g, " ").trim();
 }
 function normalize(text) {
   return plain(text).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
@@ -102,22 +102,30 @@ function details(id, type) {
     result.filter(Boolean).forEach((x) => [x.title, x.name, x.original_title, x.original_name].forEach((t) => {
       if (t && !titles.some((v) => normalize(v) === normalize(t))) titles.push(t);
     }));
-    return { titles, year: String(first.release_date || first.first_air_date || "").slice(0, 4) };
+    return { titles, type, year: String(first.release_date || first.first_air_date || "").slice(0, 4) };
   });
 }
 function findPage(info) {
   return __async(this, null, function* () {
     const seen = /* @__PURE__ */ new Set();
+    const wanted = info.titles.map(normalize);
     for (const title of info.titles) {
-      const search = yield request(BASE + "/?s=" + encodeURIComponent(title), { headers: { Referer: BASE + "/" } });
-      for (const item of cards(search)) {
-        if (seen.has(item.link) || item.year && info.year && item.year !== info.year) continue;
+      let search;
+      try {
+        search = yield request(BASE + "/?s=" + encodeURIComponent(title), { headers: { Referer: BASE + "/" } });
+      } catch (_) {
+        continue;
+      }
+      const results = cards(search).sort((a, b) => Number(wanted.includes(normalize(b.title))) - Number(wanted.includes(normalize(a.title))));
+      for (const item of results.slice(0, 30)) {
+        if (seen.has(item.link)) continue;
         seen.add(item.link);
-        if (!info.titles.some((t) => normalize(t) === normalize(item.title))) continue;
         try {
           const html = yield request(item.link, { headers: { Referer: BASE + "/" } });
+          const candidates = [item.title, classText(html, "gnrd-fi-title"), classText(html, "gnrd-fi-orig")];
+          if (!candidates.some((t) => wanted.includes(normalize(t)))) continue;
           const yr = classText(html, "gnrd-eyebrow").match(/\b(?:19|20)\d{2}\b/);
-          if (yr && info.year && yr[0] !== info.year) continue;
+          if (info.type === "movie" && info.year && (yr || item.year) && (yr ? yr[0] : item.year) !== info.year) continue;
           return { link: item.link, html };
         } catch (_) {
         }
@@ -171,11 +179,42 @@ function savefiles(embed, referer) {
     return { url: m[1].replace(/\\\//g, "/").replace(/&amp;/g, "&"), headers: { Referer: host + "/", "User-Agent": UA } };
   });
 }
+function decodeVoe(value) {
+  value = value.replace(/[a-zA-Z]/g, (char) => {
+    const code = char.charCodeAt(0), base = code <= 90 ? 65 : 97;
+    return String.fromCharCode((code - base + 13) % 26 + base);
+  });
+  ["@$", "^^", "~@", "%?", "*~", "!!", "#&"].forEach((marker) => {
+    value = value.split(marker).join("_");
+  });
+  value = atob(value.split("_").join(""));
+  value = Array.from(value).map((char) => String.fromCharCode((char.charCodeAt(0) - 3 + 256) % 256)).reverse().join("");
+  return JSON.parse(atob(value));
+}
+function voe(embed) {
+  return __async(this, null, function* () {
+    let current = embed;
+    let html = yield request(current);
+    const redirect = html.match(/window\.location\.href\s*=\s*['"]([^'"]+)['"]/i);
+    if (redirect && /^https?:\/\//i.test(redirect[1])) {
+      current = redirect[1];
+      html = yield request(current);
+    }
+    const script = html.match(/<script\b[^>]*type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/i);
+    if (!script) return null;
+    const payload = JSON.parse(script[1].trim().replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+    if (!Array.isArray(payload) || !payload[0]) return null;
+    const decoded = decodeVoe(payload[0]);
+    if (!decoded || !/^https?:\/\//i.test(decoded.source || "")) return null;
+    return { url: decoded.source, headers: { Referer: origin(current) + "/", "User-Agent": UA } };
+  });
+}
 function resolve(server, referer) {
   return __async(this, null, function* () {
     const source = server && server.src || "";
     if (/^https?:\/\/[^/]+\.m3u8(?:[?#]|$)/i.test(source) || /^https?:\/\/[^\s]+\.m3u8(?:[?#][^\s]*)?$/i.test(source)) return { url: source, headers: { Referer: referer, "User-Agent": UA } };
     if (/^https?:\/\/(?:[^/]+\.)?savefiles\.com\//i.test(source)) return savefiles(source, referer);
+    if (/^https?:\/\/(?:[^/]+\.)?voe\.(?:sx|[a-z]{2,})(?::\d+)?\//i.test(source)) return voe(source);
     return null;
   });
 }
@@ -206,7 +245,13 @@ function getStreams(tmdbId, mediaType, season, episode) {
         }
       }))())));
       const seen = /* @__PURE__ */ new Set();
-      return (yield Promise.all(jobs)).filter((x) => x && !seen.has(x.url) && seen.add(x.url));
+      return (yield Promise.all(jobs)).filter((x) => {
+        if (!x) return false;
+        const key = x.url + "|" + x.title;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
     } catch (error) {
       console.log("[GnulaHD] " + (error.message || error));
       return [];
