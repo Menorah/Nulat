@@ -5355,8 +5355,21 @@ function byse(source, page) {
       candidates.sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0) || (Number(b.bitrate_kbps) || 0) - (Number(a.bitrate_kbps) || 0));
       if (!candidates.length) continue;
       const headers = { Referer: target.base + "/", Origin: target.base, "User-Agent": UA };
+      let candidate = null;
+      for (const item of candidates) {
+        if (/\.m3u8(?:[?#]|$)/i.test(item.url)) {
+          try {
+            const check = yield fetch(item.url, { headers });
+            if (check.status === 404 || check.status === 410) continue;
+          } catch (_) {
+          }
+        }
+        candidate = item;
+        break;
+      }
+      if (!candidate) continue;
       const subs = (Array.isArray(decoded.tracks) ? decoded.tracks : Array.isArray(decoded.subtitles) ? decoded.subtitles : []).filter((x) => /^https?:\/\//i.test(x.url || x.file || "")).map((x) => ({ url: x.url || x.file, language: x.label || x.language || x.title || "Subt\xEDtulos", headers }));
-      return { url: candidates[0].url, headers, subtitles: subs, quality: candidates[0].height ? String(candidates[0].height) + "p" : void 0 };
+      return { url: candidate.url, headers, subtitles: subs, quality: candidate.height ? String(candidate.height) + "p" : void 0 };
     }
     return null;
   });

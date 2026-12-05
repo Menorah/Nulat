@@ -101,6 +101,7 @@ test('resuelve Byse con API de reproducción AES-GCM', async () => {
     if(url.endsWith('/ver/tulsa/'))return response('<a class="gnrd-epc" href="/tulsa-1x09/" data-id="1" data-t="abcdef" data-s="1" data-e="9">1x09</a>');
     if(url.includes('/wp-json/'))return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://byse.sx/e/abc'}]}]})}));
     if(url==='https://byse.sx/api/videos/abc/embed/details')return response(JSON.stringify({embed_frame_url:'https://embed.example/2cm/abc'}));
+    if(url==='https://cdn.example/master.m3u8')return response('#EXTM3U');
     if(url==='https://embed.example/api/videos/abc/embed/playback')return response(JSON.stringify({playback:{key_parts:[key.subarray(0,16).toString('base64url'),key.subarray(16).toString('base64url')],iv:iv.toString('base64url'),payload:encrypted.toString('base64url')}}));
     return response('',false);
   };
@@ -169,6 +170,7 @@ test('Byse usa las claves indicadas por la versión y alterna ruta de detalles',
     if(url.endsWith('/ver/movie/'))return response('var _gnrdPid=1; var _gnrdTok="abcdef";');
     if(url.includes('/wp-json/'))return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://byse.sx/e/abc'}]}]})}));
     if(url==='https://byse.sx/api/videos/abc/details')return response(JSON.stringify({embed_frame_url:'https://embed.example/2cm/abc'}));
+    if(url==='https://cdn.example/stream.m3u8')return response('#EXTM3U');
     if(url==='https://embed.example/api/videos/abc/embed/playback')return response(JSON.stringify({playback:{version:'2',key_parts:keys,iv:iv.toString('base64url'),payload:encrypted.toString('base64url')}}));
     return response('',false);
   };
@@ -191,9 +193,25 @@ test('Byse autenticado integrado devuelve vídeo, calidad y subtítulos', async 
     if(url.endsWith('/embed/playback'))return fail;
     if(url.endsWith('/access/challenge'))return ok({challenge_id:'abc',nonce:'challenge'});
     if(url.endsWith('/access/attest'))return ok({viewer_id:'viewer',token:'token'});
+    if(url==='https://cdn.example/s.m3u8')return response('#EXTM3U');
     if(url.endsWith('/xyz/playback'))return ok({playback:{iv:iv.toString('base64url'),payload,key_parts:[key.subarray(0,16).toString('base64url'),key.subarray(16).toString('base64url')]}});
     return fail;
   };
   try { const result=await getStreams('42','movie'); assert.equal(result.length,1);assert.equal(result[0].quality,'720p');assert.equal(result[0].subtitles[0].url,'https://cdn.example/es.vtt'); }
   finally { if(descriptor) Object.defineProperty(global,'crypto',descriptor); else delete global.crypto; }
+});
+test('Byse omite listas inexistentes pero conserva candidatas accesibles', async () => {
+  const crypto=require('node:crypto'),key=Buffer.alloc(32,19),iv=Buffer.alloc(12,20),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
+  const payload=Buffer.concat([cipher.update(JSON.stringify({sources:[{url:'https://cdn.example/dead.m3u8',height:1080},{url:'https://cdn.example/alive.m3u8',height:720}]})),cipher.final(),cipher.getAuthTag()]).toString('base64url');
+  global.fetch=async url=>{
+    if(url.includes('api.themoviedb.org'))return response(JSON.stringify({id:42,title:'Movie',release_date:'2020-01-01'}));
+    if(url.includes('/?s='))return response('<a class="gnrd-card" href="/ver/movie/"><span class="gnrd-card-title">Movie</span></a>');
+    if(url.endsWith('/ver/movie/'))return response('var _gnrdPid=1; var _gnrdTok="abcdef";');
+    if(url.includes('/wp-json/'))return response(JSON.stringify({p:encoded({langs:[{label:'Latino',servers:[{src:'https://byse.sx/e/abc'}]}]})}));
+    if(url.endsWith('/embed/details'))return response(JSON.stringify({embed_frame_url:'https://embed.example/2cm/abc'}));
+    if(url.endsWith('/embed/playback'))return response(JSON.stringify({playback:{iv:iv.toString('base64url'),payload,key_parts:[key.subarray(0,16).toString('base64url'),key.subarray(16).toString('base64url')]}}));
+    if(url==='https://cdn.example/alive.m3u8')return response('#EXTM3U');
+    return response('',false);
+  };
+  const streams=await getStreams('42','movie'); assert.equal(streams.length,1); assert.equal(streams[0].url,'https://cdn.example/alive.m3u8');assert.equal(streams[0].quality,'720p');
 });
