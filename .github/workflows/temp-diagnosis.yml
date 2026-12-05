@@ -1,0 +1,27 @@
+name: Diagnóstico temporal película
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Inspeccionar ficha y búsqueda
+        run: |
+          node <<'JS'
+          const BASE='https://ww3.gnulahd.nu'; const UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+          const raw=global.fetch; let summary=[];
+          global.fetch=async (u,o={})=>{const r=await raw(u,{...o,signal:AbortSignal.timeout(12000)}); let host=new URL(u).hostname; if (/byse|vidara|savefiles|voe/.test(host)) summary.push(host+':'+r.status);return r};
+          (async()=>{
+            const html=await (await fetch(BASE+'/ver/el-camino-del-pequeno-guerrero/',{headers:{'User-Agent':UA}})).text();
+            const part=(pattern)=>{let m=html.match(pattern);return m?m[1].replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim():'no encontrado'};
+            console.log('FICHA title:',part(/<title[^>]*>([\s\S]*?)<\/title>/i),'original:',part(/class=["'][^"']*gnrd-fi-orig[^"']*["'][^>]*>([\s\S]*?)<\//i),'year:',part(/class=["'][^"']*gnrd-eyebrow[^"']*["'][^>]*>([\s\S]*?)<\//i));
+            const pid=part(/\b_gnrdPid\s*=\s*(\d+)/),tok=part(/\b_gnrdTok\s*=\s*['"]([a-f\d]+)['"]/i);console.log('Player variables:',pid!=='no encontrado',tok!=='no encontrado');
+            if(pid!=='no encontrado'&&tok!=='no encontrado'){const r=await fetch(BASE+'/wp-json/gnrd/v1/player?id='+pid+'&t='+tok,{headers:{Referer:BASE+'/ver/el-camino-del-pequeno-guerrero/',Origin:BASE,'User-Agent':UA}});const d=await r.json();const key=[103,78,55,100],b=Buffer.from(d.p,'base64'); const data=JSON.parse(Buffer.from(b.map((v,i)=>v^key[i%4])).toString());console.log('HOSTS:',data.langs.map(l=>l.label+':'+l.servers.map(s=>{try{return new URL(s.src).hostname}catch{return 'desconocido'}}).join(',')).join(' | '));}
+            const res=await fetch('https://api.themoviedb.org/3/search/movie?api_key=439c478a771f35c05022f9feabcca01c&language=es-MX&query='+encodeURIComponent('El camino del pequeño guerrero'));const movies=(await res.json()).results||[];console.log('TMDB:',movies.slice(0,5).map(m=>JSON.stringify({id:m.id,title:m.title,original_title:m.original_title,release_date:m.release_date})).join(' | '));
+            if(movies.length){const provider=require('./providers/gnulahd.js');const streams=await provider.getStreams(String(movies[0].id),'movie');console.log('RESULTADOS:',streams.map(s=>s.name).join(' | '));console.log('HTTP:',summary.join(','));}
+          })().catch(e=>{console.log('Error:',e.message);process.exitCode=1});
+          JS
